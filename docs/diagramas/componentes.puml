@@ -1,0 +1,148 @@
+@startuml SnippetSearcher_Componentes
+
+title Diagrama de Componentes: Snippet Searcher
+
+skinparam componentStyle rectangle
+skinparam shadowing false
+skinparam defaultTextAlignment center
+skinparam packageStyle rectangle
+
+legend right
+  |= Notación |= Significado |
+  | <b>--</b> (línea lisa a interfaz) | el componente provee / implementa esa interfaz |
+  | <b>-></b> | llamada o conexión, etiquetada con el protocolo |
+  | <b>..></b> | uso interno o dependencia de compilación |
+  | <b>cloud</b> | sistema externo (SaaS) |
+  | <b>node</b> | red / límite de despliegue |
+  | <b>package</b> | un repo = un proceso desplegable |
+  | <b>database / storage / queue</b> | backing services (12-factor IV), por URL en env |
+endlegend
+
+actor Usuario as USER
+
+node "Navegador" as BROWSERNODE {
+  component "UI web (de la cátedra)\n:5173" as UI
+}
+
+cloud "Auth0 (IdP externo, SaaS)" as AUTH0CLOUD {
+  component "Universal Login\n/authorize, /oauth/token" as AUTHLOGIN
+  component "JWKS\n/.well-known/jwks.json" as JWKS
+  component "Management API\n/api/v2/users" as MGMT
+}
+
+node "Red pública (borde)" as PUBLICNET {
+  component "nginx (reverse proxy) :80\nrepo snippet-searcher-infra\nCORS, ruteo por prefijo,\nno expone /internal/~** ni printscript-service" as NGINX
+}
+
+node "Red interna (docker network)" as INTERNALNET {
+
+  package "snippet-service :8080 (repo snippet-service)" as SNIPPETPKG {
+    interface "API pública\n/snippets /rules /jobs /languages" as ISNIP
+    component "Dominio snippets\nmetadata, tests, reglas por usuario,\nbulk jobs, consumidores de streams\nÚNICO que aplica autorización" as SNIPCORE
+    interface "LanguageClient" as LC
+    component "HttpLanguageClient\nURL según language:\nLANGUAGE_SERVICES_PRINTSCRIPT_URL" as HLC
+    interface "ContentStore" as CS
+    component "AzureBlobContentStore\nBUCKET_CONNECTION_STRING\nBUCKET_CONTAINER=snippets" as ABCS
+  }
+
+  package "permission-service :8081 (repo permission-service)" as PERMPKG {
+    interface "API pública\n/users" as IUSERS
+    interface "API interna\n/internal/permissions" as IPERM
+    component "Permisos genéricos\n(resourceType + resourceId)\nbúsqueda de usuarios\n(caché corta, token M2M cacheado)" as PERMCORE
+  }
+
+  package "printscript-service :8082 (repo printscript-service)" as PSPKG {
+    interface "Language\n/validate /lint /format /execute\n/test /rules /versions" as ILANG
+    component "Implementación PrintScript\nstateless, sin DB, sin bucket,\nsin validación de JWT\nenvuelve Engine\nworker (group printscript-workers)" as PSCORE
+  }
+
+  database "snippet-db\nPostgreSQL :5432\nsnippet, lint_violation,\nsnippet_test, rule_config,\nbulk_job, bulk_job_item" as SDB
+  database "permission-db\nPostgreSQL :5433\npermission" as PDB
+  storage "bucket :10000\nAzure Blob Storage\n(Azurite en local, Azure Blob en la nube)\ncontenedor snippets" as BUCKET
+  queue "redis :6379\nRedis Streams" as REDIS
+}
+
+package "GitHub Packages (repo printscript)" as GHPKG {
+  artifact "printscript (librería)\norg.printscript:runner\n(+ formatter, linter)" as LIB
+}
+
+' ===== entrada del usuario =====
+USER --> UI : usa
+UI --> AUTHLOGIN : HTTPS\nAuthorization Code + PKCE
+UI --> NGINX : HTTPS/JWT\n/api/~**
+
+' ===== nginx enruta por prefijo =====
+NGINX --> ISNIP : HTTP interno (reenvía JWT)\n/api/snippets, /api/rules,\n/api/jobs, /api/languages
+NGINX --> IUSERS : HTTP interno (reenvía JWT)\n/api/users
+
+' ===== interfaces provistas =====
+ISNIP -- SNIPCORE
+IUSERS -- PERMCORE
+IPERM -- PERMCORE
+ILANG -- PSCORE
+LC -- HLC
+CS -- ABCS
+
+' ===== snippet-service orquesta =====
+SNIPCORE ..> LC : usa (no conoce PrintScript)
+SNIPCORE ..> CS : usa (no conoce Azure)
+HLC --> ILANG : HTTP interno, sin token\n(solo red interna)
+SNIPCORE --> IPERM : HTTP interno\n(JWT propagado)
+SNIPCORE --> SDB : JDBC
+ABCS --> BUCKET : Azure Blob API\n{id}/original, {id}/formatted
+SNIPCORE --> REDIS : Redis Streams\nXADD *-requests, bulk-job-requests\nXREADGROUP *-results, *-dlq,\nbulk-job-requests, language-events
+
+' ===== permission-service =====
+PERMCORE --> PDB : JDBC
+PERMCORE --> MGMT : HTTPS Management API\ntoken M2M (client credentials)
+
+' ===== printscript-service =====
+PSCORE --> REDIS : Redis Streams\nXREADGROUP *-requests\nXPENDING / XAUTOCLAIM\nXADD *-results, *-requests-dlq,\nlanguage-events
+PSCORE ..> LIB : dependencia Gradle
+
+' ===== validación de JWT =====
+SNIPCORE ..> JWKS : JWKS (cacheado)
+PERMCORE ..> JWKS : JWKS (cacheado)
+
+note as NJWT
+  <b>snippet-service y permission-service validan el JWT</b>
+  por su cuenta (resource server de Spring Security:
+  firma con JWKS de Auth0, iss, aud, exp; el aud se
+  configura con jwt.audiences o un OAuth2TokenValidator).
+  nginx solo reenvía el header Authorization.
+  snippet-service propaga el JWT a permission-service;
+  /internal/~** solo es alcanzable dentro de la red interna.
+end note
+
+note as NPS
+  <b>printscript-service no valida JWT:</b> no autoriza,
+  solo computa; el camino async no tiene token y
+  solo es alcanzable en la red interna. Menos
+  acoplamiento a Auth0 en el servicio que se
+  replica por cada lenguaje.
+end note
+
+NJWT .. SNIPCORE
+NJWT .. PERMCORE
+NPS .. PSCORE
+
+note bottom of REDIS
+  Pedidos: lint-requests, format-requests, test-requests
+  Jobs masivos: bulk-job-requests
+  Resultados: lint-results, format-results, test-results
+  Eventos: language-events
+  DLQ: lint-requests-dlq, format-requests-dlq, test-requests-dlq
+  Groups: printscript-workers, snippet-service
+end note
+
+note bottom of SDB
+  Una base por servicio:
+  ningún servicio lee la DB de otro.
+end note
+
+note bottom of ABCS
+  Cambiar a S3/MinIO = escribir otro
+  adaptador de ContentStore.
+end note
+
+@enduml

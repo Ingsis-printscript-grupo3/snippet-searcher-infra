@@ -1,0 +1,169 @@
+@startuml SnippetSearcher_Secuencia_Cambiar_Regla_Lint
+
+title Secuencia: cambiar reglas de lint y re-evaluar todos los snippets (historias 14 y 15; 11 y 12 análogas)
+
+skinparam sequenceMessageAlign center
+skinparam responseMessageBelowArrow true
+skinparam maxMessageSize 260
+skinparam shadowing false
+
+autonumber
+
+actor Usuario as USER
+participant "UI web" as UI
+participant "nginx" as NGINX
+participant "snippet-service" as SNIPPET
+participant "permission-service" as PERM
+participant "printscript-service\n(workers, group printscript-workers)" as PS
+collections "bucket\n(contenedor snippets)" as BUCKET
+database "snippet-db" as SDB
+queue "redis" as REDIS
+
+legend right
+  |= Notación |= Significado |
+  | <b>-></b> | request sincrónico |
+  | <b>--></b> | respuesta |
+  | /api/... | path público; nginx lo quita y reenvía al servicio |
+  | *-requests / *-results / *-dlq | streams de Redis |
+endlegend
+
+== Request sincrónico: responde 202 al instante ==
+
+USER -> UI : activa, desactiva o cambia el valor de reglas de lint
+UI -> NGINX : PUT /api/rules/lint?language=printscript\n[{name, enabled, value}]\nAuthorization: Bearer JWT
+NGINX -> SNIPPET : PUT /rules/lint?language=printscript
+activate SNIPPET
+SNIPPET -> SNIPPET : valida JWT (JWKS, iss, aud, exp)\nobtiene sub
+
+opt reglas por defecto no cacheadas
+  SNIPPET -> PS : GET /rules?type=LINT\nvía LanguageClient, red interna, sin token
+  PS --> SNIPPET : 200 [{name, valueType, default}]
+end
+SNIPPET -> SNIPPET : valida nombres y tipos de valor
+
+SNIPPET -> SDB : UPSERT rule_config (user_id = sub, language = printscript,\ntype = LINT, name, enabled, value)
+SDB --> SNIPPET : ok
+SNIPPET -> SDB : INSERT bulk_job (user_id = sub, type = LINT, engine_version = null,\ntotal = 0, done = 0, failed = 0, status = RUNNING)
+SDB --> SNIPPET : jobId
+SNIPPET -> REDIS : XADD bulk-job-requests {jobId, userId: sub, type: LINT, language: printscript}
+REDIS --> SNIPPET : message id
+SNIPPET --> NGINX : 202 {jobId}
+deactivate SNIPPET
+NGINX --> UI : 202
+UI --> USER : "Re-evaluando snippets"
+
+note right of SNIPPET
+  Nada más antes del 202. Las reglas del OWNER
+  son las que aplican a su snippet: solo se
+  re-evalúan los snippets OWNED.
+end note
+
+== Fan-out durable: consumidor de bulk-job-requests en snippet-service ==
+
+SNIPPET -> REDIS : XREADGROUP GROUP snippet-service {consumer} STREAMS bulk-job-requests
+REDIS --> SNIPPET : {jobId, userId, type: LINT, language: printscript}
+activate SNIPPET
+SNIPPET -> PERM : GET /internal/permissions/resources?resourceType=SNIPPET\n&userId={userId}&relation=OWNED\n(sin JWT de usuario: token M2M de snippet-service)
+PERM --> SNIPPET : 200 [{resourceId, type: OWNER}]
+SNIPPET -> SDB : SELECT id FROM snippet WHERE id IN (ids) AND language = printscript
+SDB --> SNIPPET : N snippets
+
+alt N = 0
+  SNIPPET -> SDB : UPDATE bulk_job SET total = 0, status = DONE
+  SDB --> SNIPPET : ok
+else N > 0
+  SNIPPET -> SDB : UPDATE bulk_job SET total = N\nINSERT bulk_job_item (job_id, snippet_id, status = PENDING)\npor cada snippet, ON CONFLICT DO NOTHING
+  SDB --> SNIPPET : ok
+  SNIPPET -> SDB : SELECT rule_config (user_id, language, type = LINT)
+  SDB --> SNIPPET : overrides del OWNER
+  loop por cada snippet con bulk_job_item PENDING
+    SNIPPET -> SDB : SELECT snippet (language_version, updated_at, content_key)
+    SDB --> SNIPPET : snippet
+    SNIPPET -> BUCKET : GET snippets/{id}/original
+    BUCKET --> SNIPPET : 200 contenido
+    SNIPPET -> SDB : UPDATE snippet SET compliance = PENDING
+    SNIPPET -> REDIS : XADD lint-requests {jobId, userId, snippetId, snippetVersion (updated_at),\nlanguage, version, content, rules}
+  end
+end
+SNIPPET -> REDIS : XACK bulk-job-requests snippet-service {messageId}
+deactivate SNIPPET
+
+note right of SNIPPET
+  El XACK va recién al final. Si snippet-service muere
+  en el medio, el mensaje se re-entrega (XAUTOCLAIM del
+  group snippet-service) y el fan-out se repite sin
+  duplicar: bulk_job_item tiene PK(job_id, snippet_id)
+  y los resultados repetidos se ignoran.
+end note
+
+== Procesamiento asincrónico ==
+
+par workers de printscript-service (N réplicas)
+  loop mientras haya mensajes
+    PS -> REDIS : XREADGROUP GROUP printscript-workers {consumer} STREAMS lint-requests
+    REDIS --> PS : mensaje
+    PS -> PS : Engine valida y aplica el linter con las reglas del mensaje
+    PS -> REDIS : XADD lint-results {jobId, snippetId, snippetVersion, engineVersion,\nvalid, errors[], violations:[{rule, message, line, column}]}
+    PS -> REDIS : XACK lint-requests printscript-workers {messageId}
+  end
+else consumidor de resultados en snippet-service
+  loop mientras haya mensajes
+    SNIPPET -> REDIS : XREADGROUP GROUP snippet-service {consumer} STREAMS lint-results
+    REDIS --> SNIPPET : resultado
+    alt bulk_job_item ya no está PENDING (reentrega)
+      SNIPPET -> SNIPPET : ignora el resultado (idempotencia)
+    else snippetVersion != updated_at actual (hubo un update durante el job)
+      SNIPPET -> SDB : UPDATE bulk_job_item SET status = DONE WHERE status = PENDING\nUPDATE bulk_job SET done = done + 1 (status = DONE si done + failed = total)
+      SDB --> SNIPPET : ok
+      note right of SNIPPET : no toca el snippet: el update ya encoló\nsu propio lint; el item se cierra igual\npara que el job termine
+    else resultado vigente
+      SNIPPET -> SDB : BEGIN\nDELETE lint_violation WHERE snippet_id = {id}\nINSERT lint_violation (rule, message, line, column):\nlas violaciones, o si valid = false una sola con\nrule = tipo de error (Syntax, Lexical o Semantic)\nUPDATE snippet SET compliance = COMPLIANT si no hay filas,\nsi no NON_COMPLIANT; evaluated_with = engineVersion del resultado\nUPDATE bulk_job_item SET status = DONE WHERE status = PENDING\nUPDATE bulk_job SET done = done + 1 (solo si el item cambió;\nstatus = DONE si done + failed = total)\nCOMMIT
+      SDB --> SNIPPET : ok
+    end
+    SNIPPET -> REDIS : XACK lint-results snippet-service {messageId}
+  end
+else la UI consulta el progreso
+  loop hasta status = DONE
+    UI -> NGINX : GET /api/jobs/{jobId}\nAuthorization: Bearer JWT
+    NGINX -> SNIPPET : GET /jobs/{jobId}
+    SNIPPET -> SDB : SELECT bulk_job WHERE id = {jobId} AND user_id = {sub}
+    SDB --> SNIPPET : bulk_job
+    SNIPPET --> NGINX : 200 {total, done, failed, status}
+    NGINX --> UI : 200
+  end
+end
+
+group Tolerancia a fallos (historia 15)
+  PS -> REDIS : XREADGROUP lint-requests (worker A toma el mensaje)
+  PS -> PS : worker A muere antes del XACK
+  note over PS, REDIS : el mensaje queda en la lista de pendientes (PEL)
+  ... min-idle 30s ...
+  PS -> REDIS : XPENDING lint-requests printscript-workers IDLE 30000 - + 10\n(forma extendida)
+  REDIS --> PS : [{messageId, consumer, idle, deliveryCount}]
+  PS -> REDIS : XAUTOCLAIM lint-requests printscript-workers {consumer B} 30000 0
+  REDIS --> PS : mensajes reclamados por worker B
+  alt deliveryCount de 3 o menos
+    PS -> PS : worker B reintenta el procesamiento
+    PS -> REDIS : XADD lint-results + XACK lint-requests
+  else deliveryCount mayor a 3
+    PS -> REDIS : XADD lint-requests-dlq {mensaje original, motivo}
+    PS -> REDIS : XACK lint-requests printscript-workers {messageId}
+    SNIPPET -> REDIS : XREADGROUP GROUP snippet-service STREAMS lint-requests-dlq
+    REDIS --> SNIPPET : mensaje fallido {jobId, snippetId, ...}
+    SNIPPET -> SDB : UPDATE snippet SET compliance = FAILED\nUPDATE bulk_job_item SET status = FAILED WHERE status = PENDING\nUPDATE bulk_job SET failed = failed + 1\n(status = DONE si done + failed = total)
+    SDB --> SNIPPET : ok
+    SNIPPET -> REDIS : XACK lint-requests-dlq snippet-service
+    note over SNIPPET, REDIS : se saltea el snippet que causó la falla y el job sigue\ncon el resto; el mensaje queda en la DLQ para inspección.\nRedis no tiene DLQ nativa: es un stream que maneja la aplicación.
+  end
+end
+
+note over USER, REDIS
+  <b>Formato (historias 11 y 12) es análogo:</b> PUT /rules/format guarda rule_config y pone
+  formatted_key = null en los snippets del owner antes del fan-out; bulk_job type = FORMAT,
+  streams format-requests / format-results / format-requests-dlq. Al aplicar format-results,
+  snippet-service escribe snippets/{id}/formatted y actualiza formatted_key: nunca sobrescribe
+  snippets/{id}/original ni toca compliance. Un formateo fallido (o en la DLQ) cuenta como
+  failed en el job y marca el bulk_job_item FAILED.
+end note
+
+@enduml

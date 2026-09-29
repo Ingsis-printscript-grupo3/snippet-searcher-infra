@@ -1,0 +1,117 @@
+@startuml SnippetSearcher_Secuencia_Compartir_Snippet
+
+title Secuencia: compartir snippet con otro usuario (historia 7)
+
+skinparam sequenceMessageAlign center
+skinparam responseMessageBelowArrow true
+skinparam maxMessageSize 260
+skinparam shadowing false
+
+autonumber
+
+actor Usuario as USER
+participant "UI web" as UI
+participant "nginx" as NGINX
+participant "snippet-service" as SNIPPET
+participant "permission-service" as PERM
+database "permission-db" as PDB
+participant "Auth0\n(token M2M + Management API)" as AUTH0
+
+legend right
+  |= Notación |= Significado |
+  | <b>-></b> | request sincrónico |
+  | <b>--></b> | respuesta |
+  | /api/... | path público; nginx lo quita y reenvía al servicio |
+endlegend
+
+== Búsqueda de usuarios a medida que se escribe ==
+
+loop cada vez que el usuario escribe (con debounce en la UI)
+  USER -> UI : escribe parte del nombre o email
+  UI -> NGINX : GET /api/users?search={texto}&page=0\nAuthorization: Bearer JWT
+  NGINX -> PERM : GET /users?search={texto}&page=0
+  activate PERM
+  PERM -> PERM : valida JWT (JWKS, iss, aud, exp)\nobtiene sub
+
+  opt token M2M ausente o vencido en caché
+    PERM -> AUTH0 : POST /oauth/token\n{grant_type: client_credentials, client_id,\nclient_secret, audience: Management API}
+    AUTH0 --> PERM : 200 {access_token (scope read:users), expires_in}
+    PERM -> PERM : cachea el token hasta que expira
+  end
+
+  alt búsqueda en caché corta
+    PERM -> PERM : usa el resultado cacheado
+  else no está en caché
+    PERM -> AUTH0 : GET /api/v2/users?q={texto}&page=0\nAuthorization: Bearer token M2M
+    AUTH0 --> PERM : 200 [{user_id, name, email, picture}]
+    PERM -> PERM : guarda en caché corta
+  end
+
+  PERM -> PERM : excluye al usuario que pregunta (sub)
+  PERM --> NGINX : 200 [{userId, name, email}]
+  deactivate PERM
+  NGINX --> UI : 200
+  UI --> USER : lista de usuarios sugeridos
+end
+
+== Compartir ==
+
+USER -> UI : elige un usuario y confirma
+UI -> NGINX : POST /api/snippets/{id}/share {userId}\nAuthorization: Bearer JWT
+NGINX -> SNIPPET : POST /snippets/{id}/share {userId}
+activate SNIPPET
+SNIPPET -> SNIPPET : valida JWT, obtiene sub
+SNIPPET -> PERM : GET /internal/permissions/check?resourceType=SNIPPET\n&resourceId={id}&userId={sub}\nAuthorization: Bearer JWT (propagado)
+PERM -> PERM : valida JWT
+PERM -> PDB : SELECT type FROM permission\nWHERE resource_type = SNIPPET AND resource_id = {id} AND user_id = {sub}
+PDB --> PERM : fila o vacío
+PERM --> SNIPPET : 200 {type: OWNER | READ | NONE}
+
+alt type = NONE
+  SNIPPET --> NGINX : 404
+  NGINX --> UI : 404
+  UI --> USER : el snippet no existe
+else type = READ (compartir exige OWNER)
+  SNIPPET --> NGINX : 403
+  NGINX --> UI : 403
+  UI --> USER : solo el dueño puede compartir
+else type = OWNER
+  alt userId == sub (compartir consigo mismo)
+    SNIPPET --> NGINX : 400
+    NGINX --> UI : 400
+    UI --> USER : no se puede compartir con uno mismo
+  else userId distinto
+    SNIPPET -> PERM : POST /internal/permissions\n{resourceType: SNIPPET, resourceId: id, userId, type: READ}\nAuthorization: Bearer JWT (propagado)
+    PERM -> PERM : valida JWT
+    opt token M2M ausente o vencido en caché
+      PERM -> AUTH0 : POST /oauth/token {grant_type: client_credentials, ...}
+      AUTH0 --> PERM : 200 {access_token, expires_in}
+    end
+    PERM -> AUTH0 : GET /api/v2/users/{userId}\nAuthorization: Bearer token M2M
+    alt el usuario no existe en Auth0
+      AUTH0 --> PERM : 404
+      PERM --> SNIPPET : 400 {error: usuario inexistente}
+      SNIPPET --> NGINX : 400
+      NGINX --> UI : 400
+      UI --> USER : el usuario no existe
+    else el usuario existe
+      AUTH0 --> PERM : 200 {user_id, name, email}
+      PERM -> PDB : INSERT permission (READ)\nON CONFLICT (resource_type, resource_id, user_id) DO NOTHING
+      PDB --> PERM : ok (0 o 1 fila: compartir dos veces no duplica)
+      PERM --> SNIPPET : 201
+      SNIPPET --> NGINX : 204
+      NGINX --> UI : 204
+      UI --> USER : snippet compartido
+    end
+  end
+end
+deactivate SNIPPET
+
+note over SNIPPET, PDB
+  READ sobre el snippet cubre sus tests:
+  el usuario invitado puede ver el snippet y
+  correr sus tests, pero no editarlo ni compartirlo.
+  Los usuarios no se guardan: se buscan en Auth0.
+end note
+
+@enduml

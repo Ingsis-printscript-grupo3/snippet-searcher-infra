@@ -1,0 +1,103 @@
+@startuml SnippetSearcher_Secuencia_Crear_Snippet
+
+title Secuencia: crear snippet (historias 1 y 3)
+
+skinparam sequenceMessageAlign center
+skinparam responseMessageBelowArrow true
+skinparam maxMessageSize 260
+skinparam shadowing false
+
+autonumber
+
+actor Usuario as USER
+participant "UI web" as UI
+participant "nginx" as NGINX
+participant "snippet-service" as SNIPPET
+participant "permission-service" as PERM
+participant "printscript-service" as PS
+collections "bucket\n(contenedor snippets)" as BUCKET
+database "snippet-db" as SDB
+database "permission-db" as PDB
+queue "redis" as REDIS
+
+legend right
+  |= Notación |= Significado |
+  | <b>-></b> | request sincrónico |
+  | <b>--></b> | respuesta |
+  | /api/... | path público; nginx lo quita y reenvía al servicio |
+endlegend
+
+USER -> UI : completa nombre, descripción, lenguaje,\nversión y contenido (o sube un archivo)
+UI -> NGINX : POST /api/snippets\n(JSON o multipart)\nAuthorization: Bearer JWT
+NGINX -> SNIPPET : POST /snippets\n(reenvía Authorization)
+activate SNIPPET
+SNIPPET -> SNIPPET : valida JWT (JWKS, iss, aud, exp)\nobtiene sub
+SNIPPET -> PS : POST /validate {content, version}\nvía LanguageClient (URL según language)\nred interna, sin token
+activate PS
+PS --> SNIPPET : 200 {valid, errors:[{type, message, line, column}]}
+deactivate PS
+
+alt valid = false (snippet inválido)
+  SNIPPET --> NGINX : 400 {errors:[{type, message, line, column}]}
+  NGINX --> UI : 400
+  UI --> USER : muestra qué regla no se cumple,\nen qué línea y columna
+  note over SNIPPET, REDIS
+    <b>No se persiste nada:</b> ni blob en el bucket,
+    ni fila en snippet-db, ni permiso, ni mensaje en redis.
+  end note
+else valid = true
+  SNIPPET -> SNIPPET : genera id (uuid)
+  SNIPPET -> BUCKET : PUT snippets/{id}/original\n(vía ContentStore)
+  BUCKET --> SNIPPET : 201 content_key
+  SNIPPET -> SDB : INSERT snippet (id, name, description, language,\nlanguage_version, owner_id = sub, content_key,\ncompliance = PENDING, created_at, updated_at)
+
+  alt falla la DB
+    SDB --> SNIPPET : error
+    group Compensación
+      SNIPPET -> BUCKET : DELETE snippets/{id}/original
+      BUCKET --> SNIPPET : 202
+    end
+    SNIPPET --> NGINX : 500
+    NGINX --> UI : 500
+    UI --> USER : no se pudo guardar el snippet
+  else INSERT ok
+    SDB --> SNIPPET : ok (snippetVersion = updated_at)
+    SNIPPET -> PERM : POST /internal/permissions\n{resourceType: SNIPPET, resourceId: id, userId: sub, type: OWNER}\nAuthorization: Bearer JWT (propagado)
+
+    alt permission-service no responde (error o timeout)
+      PERM --> SNIPPET : 5xx / timeout
+      group Compensación
+        SNIPPET -> SDB : DELETE snippet WHERE id = {id}
+        SDB --> SNIPPET : ok
+        SNIPPET -> BUCKET : DELETE snippets/{id}/original
+        BUCKET --> SNIPPET : 202
+      end
+      SNIPPET --> NGINX : 503
+      NGINX --> UI : 503
+      UI --> USER : no se pudo guardar el snippet
+    else permiso creado
+      PERM -> PERM : valida JWT
+      PERM -> PDB : INSERT permission (OWNER)
+      PDB --> PERM : ok
+      PERM --> SNIPPET : 201
+      SNIPPET -> SDB : SELECT rule_config\n(user_id = sub, language, type = LINT)
+      SDB --> SNIPPET : overrides de reglas del OWNER
+      SNIPPET -> REDIS : XADD lint-requests {jobId: null (sin bulk_job), userId: sub,\nsnippetId, snippetVersion (updated_at),\nlanguage, version, content, rules}
+      REDIS --> SNIPPET : message id
+      SNIPPET --> NGINX : 201 {id, name, language, version, compliance: PENDING}
+      NGINX --> UI : 201
+      UI --> USER : snippet creado (lint pendiente)
+    end
+  end
+end
+deactivate SNIPPET
+
+note over PS, REDIS
+  El XADD a lint-requests se hace <b>antes</b> del 201
+  (historia 16: un mensaje, milisegundos); lo que no se
+  espera es la ejecución: printscript-workers consumen
+  lint-requests y snippet-service aplica lint-results
+  (ver secuencia-cambiar-regla-lint).
+end note
+
+@enduml

@@ -1,0 +1,100 @@
+@startuml SnippetSearcher_Secuencia_Autenticacion
+
+title Secuencia: autenticación con Auth0 y validación del JWT en cada servicio
+
+skinparam sequenceMessageAlign center
+skinparam responseMessageBelowArrow true
+skinparam maxMessageSize 260
+skinparam shadowing false
+
+autonumber
+
+actor Usuario as USER
+participant "UI web" as UI
+participant "nginx" as NGINX
+participant "snippet-service" as SNIPPET
+participant "permission-service" as PERM
+participant "Auth0\n(Universal Login, JWKS)" as AUTH0
+
+legend right
+  |= Notación |= Significado |
+  | <b>-></b> | request sincrónico |
+  | <b>--></b> | respuesta o redirect |
+  | JWT | access token con audience = API de Snippet Searcher |
+endlegend
+
+== Login: Authorization Code + PKCE ==
+
+USER -> UI : abre la aplicación
+UI -> UI : genera code_verifier y\ncode_challenge = SHA256(code_verifier)
+UI --> USER : 302 a Auth0
+USER -> AUTH0 : GET /authorize?response_type=code&client_id&redirect_uri\n&audience=API de Snippet Searcher&scope=openid profile email\n&code_challenge&code_challenge_method=S256
+AUTH0 --> USER : Universal Login
+USER -> AUTH0 : credenciales (en la página de Auth0, nunca en la UI)
+AUTH0 --> USER : 302 redirect_uri?code=...
+USER -> UI : vuelve con code
+UI -> AUTH0 : POST /oauth/token {grant_type: authorization_code,\ncode, code_verifier, redirect_uri, client_id}
+AUTH0 --> UI : 200 {access_token (JWT, aud = API), id_token, expires_in}
+
+== Request autenticado ==
+
+USER -> UI : navega a "Mis snippets"
+UI -> NGINX : GET /api/snippets?relation=ALL\nAuthorization: Bearer JWT
+NGINX -> SNIPPET : GET /snippets?relation=ALL\n(solo reenvía el header, no valida)
+activate SNIPPET
+
+opt JWKS no cacheado o kid desconocido
+  SNIPPET -> AUTH0 : GET /.well-known/jwks.json
+  AUTH0 --> SNIPPET : 200 {keys}
+  SNIPPET -> SNIPPET : cachea las claves públicas
+end
+SNIPPET -> SNIPPET : valida firma (JWKS), iss, exp y\naud contra jwt.audiences (API de Snippet Searcher)
+
+alt token inválido o vencido
+  SNIPPET --> NGINX : 401 (WWW-Authenticate: Bearer)
+  NGINX --> UI : 401
+  UI -> AUTH0 : renueva el token (silent auth)\no redirige al login
+else token válido
+  SNIPPET -> SNIPPET : sub = usuario autenticado
+  SNIPPET -> PERM : GET /internal/permissions/resources?resourceType=SNIPPET\n&userId={sub}&relation=ALL\nAuthorization: Bearer JWT (el mismo, propagado)
+  activate PERM
+  opt JWKS no cacheado o kid desconocido
+    PERM -> AUTH0 : GET /.well-known/jwks.json
+    AUTH0 --> PERM : 200 {keys}
+  end
+  PERM -> PERM : valida firma, iss, exp y aud\n(jwt.audiences, de forma independiente)
+
+  alt token inválido o vencido
+    PERM --> SNIPPET : 401
+    SNIPPET --> NGINX : 401
+    NGINX --> UI : 401
+  else token válido
+    PERM --> SNIPPET : 200 [{resourceId, type}]
+    SNIPPET -> SNIPPET : arma el listado (ver secuencia-listar-snippets)
+    SNIPPET --> NGINX : 200 {items, page, size, total}
+    NGINX --> UI : 200
+    UI --> USER : lista de snippets
+  end
+  deactivate PERM
+end
+deactivate SNIPPET
+
+note over SNIPPET, PERM
+  snippet-service y permission-service son resource servers de
+  Spring Security. Con solo issuer-uri Spring valida firma, iss y exp,
+  pero <b>no el aud</b>: se configura
+  spring.security.oauth2.resourceserver.jwt.audiences
+  (o un OAuth2TokenValidator propio).
+  /internal/~** además solo es alcanzable dentro de la red interna:
+  nginx no lo expone.
+end note
+
+note over AUTH0
+  <b>printscript-service no participa:</b> no valida JWT
+  (no autoriza, solo computa). snippet-service lo llama
+  por la red interna sin reenviar el token, y los jobs
+  asincrónicos no llevan token: el mensaje trae userId
+  y Redis es interno.
+end note
+
+@enduml

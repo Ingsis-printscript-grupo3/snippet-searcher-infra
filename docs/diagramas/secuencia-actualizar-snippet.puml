@@ -1,0 +1,138 @@
+@startuml SnippetSearcher_Secuencia_Actualizar_Snippet
+
+title Secuencia: actualizar snippet y re-correr sus tests (historias 2, 4 y 16)
+
+skinparam sequenceMessageAlign center
+skinparam responseMessageBelowArrow true
+skinparam maxMessageSize 260
+skinparam shadowing false
+
+autonumber
+
+actor Usuario as USER
+participant "UI web" as UI
+participant "nginx" as NGINX
+participant "snippet-service" as SNIPPET
+participant "permission-service" as PERM
+participant "printscript-service\n(API + workers)" as PS
+collections "bucket\n(contenedor snippets)" as BUCKET
+database "snippet-db" as SDB
+queue "redis" as REDIS
+
+legend right
+  |= Notación |= Significado |
+  | <b>-></b> | request sincrónico |
+  | <b>--></b> | respuesta |
+  | /api/... | path público; nginx lo quita y reenvía al servicio |
+endlegend
+
+USER -> UI : edita contenido, versión o metadata\n(o sube un archivo nuevo)
+UI -> NGINX : PUT /api/snippets/{id}\n(JSON o multipart)\nAuthorization: Bearer JWT
+NGINX -> SNIPPET : PUT /snippets/{id}
+activate SNIPPET
+SNIPPET -> SNIPPET : valida JWT (JWKS, iss, aud, exp)\nobtiene sub
+SNIPPET -> PERM : GET /internal/permissions/check?resourceType=SNIPPET\n&resourceId={id}&userId={sub}\nAuthorization: Bearer JWT (propagado)
+PERM -> PERM : valida JWT
+PERM --> SNIPPET : 200 {type: OWNER | READ | NONE}
+
+alt type = NONE
+  SNIPPET --> NGINX : 404
+  NGINX --> UI : 404
+  UI --> USER : el snippet no existe
+else type = READ (la operación exige OWNER)
+  SNIPPET --> NGINX : 403
+  NGINX --> UI : 403
+  UI --> USER : solo el dueño puede editar
+else type = OWNER
+  SNIPPET -> SDB : SELECT snippet WHERE id = {id}
+  SDB --> SNIPPET : language, language_version, content_key
+
+  alt viene contenido nuevo o cambia la versión
+    opt solo cambia la versión (sin contenido nuevo)
+      SNIPPET -> BUCKET : GET snippets/{id}/original
+      BUCKET --> SNIPPET : 200 contenido actual
+    end
+    SNIPPET -> PS : POST /validate {content, version}\nvía LanguageClient, red interna, sin token
+    PS --> SNIPPET : 200 {valid, errors:[{type, message, line, column}]}
+
+    alt valid = false
+      SNIPPET --> NGINX : 400 {errors:[{type, message, line, column}]}
+      NGINX --> UI : 400
+      UI --> USER : muestra regla, línea y columna\n(el snippet guardado no cambia)
+    else valid = true
+      opt contenido anterior aún no leído (vino contenido nuevo)
+        SNIPPET -> BUCKET : GET snippets/{id}/original
+        BUCKET --> SNIPPET : 200 contenido anterior
+      end
+      SNIPPET -> BUCKET : PUT snippets/{id}/original (sobrescribe)
+      BUCKET --> SNIPPET : 201 content_key
+      SNIPPET -> SDB : UPDATE snippet SET name, description, language_version,\nupdated_at = now(), formatted_key = null, compliance = PENDING
+
+      alt falla la DB
+        SDB --> SNIPPET : error
+        group Compensación
+          SNIPPET -> BUCKET : PUT snippets/{id}/original (contenido anterior)
+          BUCKET --> SNIPPET : 201
+        end
+        SNIPPET --> NGINX : 500
+        NGINX --> UI : 500
+        UI --> USER : no se pudo actualizar el snippet
+      else UPDATE ok
+        SDB --> SNIPPET : ok (nueva snippetVersion = updated_at)
+        SNIPPET -> SDB : SELECT rule_config (user_id = sub, language, type = LINT)
+        SDB --> SNIPPET : overrides de reglas del OWNER
+        SNIPPET -> REDIS : XADD lint-requests {jobId: null, userId: sub, snippetId,\nsnippetVersion, language, version, content, rules}
+        SNIPPET -> SDB : SELECT snippet_test WHERE snippet_id = {id}
+        SDB --> SNIPPET : tests del snippet
+        loop por cada test (antes de responder)
+          SNIPPET -> SDB : UPDATE snippet_test SET status = PENDING
+          SNIPPET -> REDIS : XADD test-requests {jobId: null, userId: sub, snippetId,\nsnippetVersion, language, version, content,\ntest: {testId, inputs[], expectedOutputs[]}}
+        end
+        SNIPPET --> NGINX : 200 {id, name, language, version, compliance: PENDING}
+        NGINX --> UI : 200
+        UI --> USER : snippet actualizado (lint y tests pendientes)
+      end
+    end
+  else solo cambia metadata (nombre o descripción)
+    SNIPPET -> SDB : UPDATE snippet SET name, description
+    SDB --> SNIPPET : ok
+    SNIPPET --> NGINX : 200 {id, name, language, version, compliance}
+    NGINX --> UI : 200
+    UI --> USER : snippet actualizado (sin validar)
+  end
+end
+deactivate SNIPPET
+
+== Procesamiento asincrónico (después del 200) ==
+
+par workers de printscript-service
+  loop mientras haya mensajes
+    PS -> REDIS : XREADGROUP GROUP printscript-workers {consumer} STREAMS test-requests
+    REDIS --> PS : mensaje
+    PS -> PS : Engine ejecuta con inputs y compara outputs\n(límite de ejecución interno)
+    PS -> REDIS : XADD test-results {jobId: null, testId, snippetId, snippetVersion,\nengineVersion, passed, outputs[], error?}
+    PS -> REDIS : XACK test-requests printscript-workers {messageId}
+  end
+else consumidor de resultados en snippet-service
+  loop mientras haya mensajes
+    SNIPPET -> REDIS : XREADGROUP GROUP snippet-service {consumer} STREAMS test-results
+    REDIS --> SNIPPET : resultado {jobId, testId, snippetVersion, ...}
+    alt snippetVersion != updated_at actual (hubo otro update)
+      SNIPPET -> SNIPPET : ignora el resultado viejo (idempotencia)
+    else snippetVersion vigente
+      SNIPPET -> SDB : UPDATE snippet_test SET status = PASSED o FAILED o ERROR,\nlast_output, last_run_at WHERE id = {testId}
+      SDB --> SNIPPET : ok
+    end
+    SNIPPET -> REDIS : XACK test-results snippet-service {messageId}
+  end
+end
+
+note over SNIPPET, REDIS
+  <b>El resultado de los tests no modifica el update.</b>
+  El PENDING y los XADD se hacen antes del 200 (pocos mensajes);
+  lo que no se espera es la ejecución. Un test que falla solo
+  cambia el status del test, nunca revierte el snippet.
+  lint-results se aplica igual que en secuencia-cambiar-regla-lint.
+end note
+
+@enduml

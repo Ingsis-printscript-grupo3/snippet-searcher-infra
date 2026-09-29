@@ -1,0 +1,138 @@
+@startuml SnippetSearcher_Secuencia_Reevaluar_Version
+
+title Secuencia: re-evaluar todos los snippets con cada versión nueva del parser
+
+skinparam sequenceMessageAlign center
+skinparam responseMessageBelowArrow true
+skinparam maxMessageSize 260
+skinparam shadowing false
+
+autonumber
+
+actor "Equipo / CI" as DEV
+participant "snippet-service" as SNIPPET
+participant "printscript-service\n(nueva versión)" as PS
+collections "bucket\n(contenedor snippets)" as BUCKET
+database "snippet-db" as SDB
+queue "redis" as REDIS
+
+legend right
+  |= Notación |= Significado |
+  | <b>-></b> | request o comando sincrónico |
+  | <b>--></b> | respuesta |
+  | evaluated_with | versión del motor con que se evaluó el snippet por última vez |
+endlegend
+
+== Deploy ==
+
+DEV -> PS : deploy de printscript-service con\norg.printscript:runner nueva (p. ej. engineVersion 1.2.0)
+activate PS
+PS -> PS : arranca y lee la versión del motor
+PS -> REDIS : XADD language-events {language: printscript, engineVersion: 1.2.0}
+deactivate PS
+
+note right of PS
+  Cada réplica publica el evento al arrancar;
+  snippet-service deduplica: si ya existe un bulk_job
+  REEVALUATE para esa engineVersion (en cualquier
+  estado), el evento se ignora.
+end note
+
+== Detección: consumidor de language-events en snippet-service ==
+
+SNIPPET -> REDIS : XREADGROUP GROUP snippet-service {consumer} STREAMS language-events
+REDIS --> SNIPPET : {language: printscript, engineVersion: 1.2.0}
+activate SNIPPET
+SNIPPET -> SDB : SELECT bulk_job WHERE type = REEVALUATE\nAND engine_version = 1.2.0 (cualquier estado)
+
+alt ya existe (otra réplica publicó el mismo evento)
+  SDB --> SNIPPET : fila
+  SNIPPET -> SNIPPET : ignora el evento
+else no existe
+  SDB --> SNIPPET : vacío
+  SNIPPET -> SDB : INSERT bulk_job (user_id = null (sistema), type = REEVALUATE,\nengine_version = 1.2.0, total = 0, done = 0, failed = 0, status = RUNNING)
+  SDB --> SNIPPET : jobId
+  SNIPPET -> REDIS : XADD bulk-job-requests {jobId, userId: null, type: REEVALUATE,\nlanguage: printscript, engineVersion: 1.2.0}
+end
+SNIPPET -> REDIS : XACK language-events snippet-service {messageId}
+deactivate SNIPPET
+
+== Fan-out: mismo consumidor de bulk-job-requests que en el cambio de reglas ==
+
+SNIPPET -> REDIS : XREADGROUP GROUP snippet-service {consumer} STREAMS bulk-job-requests
+REDIS --> SNIPPET : {jobId, userId: null, type: REEVALUATE, language: printscript, engineVersion: 1.2.0}
+activate SNIPPET
+SNIPPET -> SDB : SELECT id, owner_id FROM snippet WHERE language = printscript\nAND (evaluated_with IS NULL OR evaluated_with != 1.2.0)
+SDB --> SNIPPET : N snippets desactualizados
+
+alt N = 0
+  SNIPPET -> SDB : UPDATE bulk_job SET total = 0, status = DONE
+  SDB --> SNIPPET : ok
+else N > 0
+  SNIPPET -> SDB : UPDATE bulk_job SET total = N\nINSERT bulk_job_item (job_id, snippet_id, status = PENDING)\npor cada snippet, ON CONFLICT DO NOTHING
+  SDB --> SNIPPET : ok
+  loop por cada snippet con bulk_job_item PENDING
+    SNIPPET -> SDB : SELECT rule_config del OWNER (type = LINT)\ny language_version, updated_at
+    SDB --> SNIPPET : reglas y metadata
+    SNIPPET -> BUCKET : GET snippets/{id}/original
+    BUCKET --> SNIPPET : 200 contenido
+    SNIPPET -> SDB : UPDATE snippet SET compliance = PENDING
+    SNIPPET -> REDIS : XADD lint-requests {jobId, userId: owner_id, snippetId, snippetVersion,\nlanguage, version, content, rules}
+  end
+end
+SNIPPET -> REDIS : XACK bulk-job-requests snippet-service {messageId}
+deactivate SNIPPET
+
+note right of SNIPPET
+  Job del sistema (user_id = null): no pide ids a
+  permission-service ni se expone por GET /jobs/{id}.
+  Si snippet-service muere antes del XACK, el mensaje
+  se re-entrega y bulk_job_item evita duplicados.
+end note
+
+== Procesamiento asincrónico ==
+
+par workers de printscript-service
+  loop mientras haya mensajes
+    PS -> REDIS : XREADGROUP GROUP printscript-workers {consumer} STREAMS lint-requests
+    REDIS --> PS : mensaje
+    PS -> PS : Engine 1.2.0 valida (lex, parse, semántica)\ny, si es válido, aplica el linter
+    PS -> REDIS : XADD lint-results {jobId, snippetId, snippetVersion, engineVersion: 1.2.0,\nvalid, errors[], violations[]}
+    PS -> REDIS : XACK lint-requests printscript-workers {messageId}
+  end
+else consumidor de resultados en snippet-service
+  loop mientras haya mensajes
+    SNIPPET -> REDIS : XREADGROUP GROUP snippet-service {consumer} STREAMS lint-results
+    REDIS --> SNIPPET : resultado
+    alt bulk_job_item ya no está PENDING (reentrega)
+      SNIPPET -> SNIPPET : ignora el resultado (idempotencia)
+    else snippetVersion != updated_at actual (hubo un update durante el job)
+      SNIPPET -> SDB : UPDATE bulk_job_item SET status = DONE WHERE status = PENDING\nUPDATE bulk_job SET done = done + 1 (status = DONE si done + failed = total)
+      SDB --> SNIPPET : ok
+      note right of SNIPPET : no toca el snippet: el update ya encoló\nsu propio lint; el item se cierra igual
+    else resultado vigente
+      SNIPPET -> SDB : BEGIN\nDELETE lint_violation WHERE snippet_id = {id}
+      alt valid = true y sin violaciones
+        SNIPPET -> SDB : UPDATE snippet SET compliance = COMPLIANT,\nevaluated_with = engineVersion del resultado
+      else valid = true con violaciones
+        SNIPPET -> SDB : INSERT lint_violation (rule, message, line, column)\nUPDATE snippet SET compliance = NON_COMPLIANT,\nevaluated_with = engineVersion del resultado
+      else valid = false (ya no es válido con el parser nuevo)
+        SNIPPET -> SDB : INSERT lint_violation (rule = tipo de error: Syntax,\nLexical o Semantic; message, line, column)\nUPDATE snippet SET compliance = NON_COMPLIANT,\nevaluated_with = engineVersion del resultado
+        note right of SDB : el snippet se marca,\n<b>no se borra</b>
+      end
+      SNIPPET -> SDB : UPDATE bulk_job_item SET status = DONE WHERE status = PENDING\nUPDATE bulk_job SET done = done + 1\n(status = DONE si done + failed = total)\nCOMMIT
+      SDB --> SNIPPET : ok
+    end
+    SNIPPET -> REDIS : XACK lint-results snippet-service {messageId}
+  end
+end
+
+note over SNIPPET, REDIS
+  Idempotencia y tolerancia a fallos iguales al cambio de reglas:
+  se ignoran resultados de una snippetVersion vieja o ya aplicados,
+  XPENDING + XAUTOCLAIM tras 30 s de inactividad, y con más de 3 entregas
+  el mensaje va a lint-requests-dlq: solo ahí el snippet queda FAILED,
+  el bulk_job_item FAILED y el job sigue con el resto.
+end note
+
+@enduml
