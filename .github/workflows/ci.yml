@@ -22,4 +22,5 @@ jobs:
           PERMISSION_DB_PASSWORD: ci
           INFRA_DIR: /tmp
           DOMAIN: example.com
+          NEW_RELIC_LICENSE_KEY: ci
         run: docker compose -f docker-stack.yml config --quiet

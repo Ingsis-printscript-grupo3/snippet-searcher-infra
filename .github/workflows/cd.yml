@@ -31,5 +31,7 @@ jobs:
           INFRA_DIR: /home/azureuser/snippet-searcher-infra
           # el dominio del ambiente: nginx lo usa en el server_name y en la ruta del certificado
           DOMAIN: ${{ secrets.VM_HOST }}
+          # la misma key en dev y en prod: lo que separa los ambientes es el app name, que lleva el TAG
+          NEW_RELIC_LICENSE_KEY: ${{ secrets.NEW_RELIC_LICENSE_KEY }}
           PERMISSION_DB_USER: ${{ secrets.PERMISSION_DB_USER }}
           PERMISSION_DB_PASSWORD: ${{ secrets.PERMISSION_DB_PASSWORD }}
