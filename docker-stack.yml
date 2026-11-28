@@ -6,6 +6,17 @@
 # Swarm ignora depends_on: cada servicio arranca cuando puede y, si su base todavia no esta, se cae y
 # Swarm lo vuelve a levantar (restart_policy) hasta que conecta.
 
+# lo que mandan a New Relic todos los servicios instrumentados. La license key es la misma en los dos
+# ambientes: lo que los separa es el app name de cada servicio, que lleva el TAG
+x-newrelic: &newrelic
+  NEW_RELIC_LICENSE_KEY: ${NEW_RELIC_LICENSE_KEY:?falta NEW_RELIC_LICENSE_KEY}
+  # el agente propaga el id del pedido de un servicio al siguiente, asi New Relic arma el recorrido
+  # completo de una peticion en vez de tres pedazos sueltos
+  NEW_RELIC_DISTRIBUTED_TRACING_ENABLED: "true"
+  # los logs salen con el id de la traza pegado: desde una traza lenta se ve el log de ese pedido
+  NEW_RELIC_APPLICATION_LOGGING_ENABLED: "true"
+  NEW_RELIC_APPLICATION_LOGGING_FORWARDING_ENABLED: "true"
+
 # lo que comparten los tres servicios propios
 x-app-deploy: &app-deploy
   replicas: 1
@@ -74,6 +85,8 @@ services:
   snippet-service:
     image: ghcr.io/ingsis-printscript-grupo3/snippet-service:${TAG:?falta TAG}
     environment:
+      <<: *newrelic
+      NEW_RELIC_APP_NAME: snippet-service-${TAG}
       DB_URL: jdbc:postgresql://snippet-db:5432/snippets
       DB_USER: ${SNIPPET_DB_USER:?falta SNIPPET_DB_USER}
       DB_PASSWORD: ${SNIPPET_DB_PASSWORD:?falta SNIPPET_DB_PASSWORD}
@@ -110,6 +123,8 @@ services:
   printscript-service:
     image: ghcr.io/ingsis-printscript-grupo3/printscript-service:${TAG}
     environment:
+      <<: *newrelic
+      NEW_RELIC_APP_NAME: printscript-service-${TAG}
       REDIS_HOST: redis
       REDIS_PORT: "6379"
     networks:
@@ -135,6 +150,8 @@ services:
   permission-service:
     image: ghcr.io/ingsis-printscript-grupo3/permission-service:${TAG}
     environment:
+      <<: *newrelic
+      NEW_RELIC_APP_NAME: permission-service-${TAG}
       DB_URL: jdbc:postgresql://permission-db:5432/permissions
       DB_USER: ${PERMISSION_DB_USER:?falta PERMISSION_DB_USER}
       DB_PASSWORD: ${PERMISSION_DB_PASSWORD:?falta PERMISSION_DB_PASSWORD}
@@ -163,8 +180,10 @@ services:
   asset-service:
     image: ghcr.io/austral-ingsis/snippet-asset-service:latest
     environment:
+      <<: *newrelic
+      # su imagen ya trae el agente y venia apagado. Prendido, el bucket entra en las trazas
+      NEW_RELIC_APP_NAME: asset-service-${TAG}
       AZURE_HOST: http://azurite
-      NEW_RELIC_AGENT_ENABLED: "false"
     networks:
       - backend
     deploy:

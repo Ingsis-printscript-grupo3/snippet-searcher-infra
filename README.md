@@ -42,6 +42,19 @@ en dev y en prod, cada uno con su dominio y su certificado.
 Se expone un `location` por servicio que el navegador tenga que poder tocar: hoy `/snippets` y
 `/users`. `printscript-service`, `asset-service`, las bases y `/internal/permissions` no se exponen.
 
+## Observabilidad
+
+Los cuatro servicios Java reportan a **New Relic**. El agente va dentro de cada imagen (se engancha
+a la JVM con `-javaagent` en el `ENTRYPOINT` de su Dockerfile); acá solo se le pasa la configuración
+por variables de entorno, en el bloque `x-newrelic` del `docker-stack.yml`.
+
+La **license key es una sola** para los dos ambientes: viene del secret `NEW_RELIC_LICENSE_KEY` de la
+organización. Lo que separa dev de prod es el `NEW_RELIC_APP_NAME` de cada servicio, que lleva el
+`TAG` pegado (`snippet-service-dev`, `snippet-service-prod`, y así con los demás).
+
+Están prendidas las **trazas distribuidas** (el agente propaga el id del pedido de un servicio al
+siguiente, así se ve el recorrido completo) y el **envío de logs** con el id de la traza pegado.
+
 ## Levantar una VM nueva
 
 Suponiendo Docker instalado, Swarm iniciado (`docker swarm init`), los puertos 22, 80 y 443 abiertos
@@ -50,7 +63,7 @@ en el NSG de Azure y el dominio de DuckDNS apuntando a la IP de la VM:
 ```bash
 git clone https://github.com/Ingsis-printscript-grupo3/snippet-searcher-infra.git
 cd snippet-searcher-infra
-cp .env.example .env.prod   # completalo: TAG, DOMAIN, INFRA_DIR y las credenciales de las bases
+cp .env.example .env.prod   # completalo: TAG, DOMAIN, INFRA_DIR, las credenciales de las bases y la key de New Relic
 ```
 
 **El certificado va antes del primer deploy**, porque nginx no arranca si no existe. Como el stack
