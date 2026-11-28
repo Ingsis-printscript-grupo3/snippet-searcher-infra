@@ -17,12 +17,13 @@ x-newrelic: &newrelic
   NEW_RELIC_APPLICATION_LOGGING_ENABLED: "true"
   NEW_RELIC_APPLICATION_LOGGING_FORWARDING_ENABLED: "true"
 
-# lo que comparten los tres servicios propios
+# lo que comparten los tres servicios propios. 768M y no 512M: medido en dev con el agente de
+# New Relic adentro, snippet-service quedaba al 95% del limite y permission-service al 92%
 x-app-deploy: &app-deploy
   replicas: 1
   resources:
     limits:
-      memory: 512M
+      memory: 768M
   restart_policy:
     condition: on-failure
     delay: 5s
