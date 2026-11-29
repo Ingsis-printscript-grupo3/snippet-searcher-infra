@@ -35,3 +35,8 @@ jobs:
           NEW_RELIC_LICENSE_KEY: ${{ secrets.NEW_RELIC_LICENSE_KEY }}
           PERMISSION_DB_USER: ${{ secrets.PERMISSION_DB_USER }}
           PERMISSION_DB_PASSWORD: ${{ secrets.PERMISSION_DB_PASSWORD }}
+          # el tenant y la API son los mismos en dev y en prod, y no son secretos
+          AUTH0_DOMAIN: dev-wqgopwbv8wx1t2ip.us.auth0.com
+          AUTH0_AUDIENCE: https://snippet-searcher-api
+          AUTH0_M2M_CLIENT_ID: ${{ secrets.AUTH0_M2M_CLIENT_ID }}
+          AUTH0_M2M_CLIENT_SECRET: ${{ secrets.AUTH0_M2M_CLIENT_SECRET }}
