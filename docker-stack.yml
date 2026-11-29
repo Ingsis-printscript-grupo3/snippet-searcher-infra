@@ -97,6 +97,9 @@ services:
       # hacen falta los tres: snippet-service no tiene forward-headers-strategy, asi que Spring ve
       # el pedido como http y un Origin https le parece cruzado aunque venga del mismo dominio
       CORS_ALLOWED_ORIGINS: https://grupo3-snippet-dev.duckdns.org,https://grupo3-snippet-prod.duckdns.org,http://localhost:5173
+      # para validar el token de cada pedido: quien lo firma y para que API tiene que ser
+      AUTH0_DOMAIN: ${AUTH0_DOMAIN:?falta AUTH0_DOMAIN}
+      AUTH0_AUDIENCE: ${AUTH0_AUDIENCE:?falta AUTH0_AUDIENCE}
       REDIS_HOST: redis
       REDIS_PORT: "6379"
     networks:
@@ -156,6 +159,11 @@ services:
       DB_URL: jdbc:postgresql://permission-db:5432/permissions
       DB_USER: ${PERMISSION_DB_USER:?falta PERMISSION_DB_USER}
       DB_PASSWORD: ${PERMISSION_DB_PASSWORD:?falta PERMISSION_DB_PASSWORD}
+      AUTH0_DOMAIN: ${AUTH0_DOMAIN:?falta AUTH0_DOMAIN}
+      AUTH0_AUDIENCE: ${AUTH0_AUDIENCE:?falta AUTH0_AUDIENCE}
+      # la aplicacion Machine to Machine con la que busca usuarios para compartir
+      AUTH0_M2M_CLIENT_ID: ${AUTH0_M2M_CLIENT_ID:?falta AUTH0_M2M_CLIENT_ID}
+      AUTH0_M2M_CLIENT_SECRET: ${AUTH0_M2M_CLIENT_SECRET:?falta AUTH0_M2M_CLIENT_SECRET}
     networks:
       - backend
     deploy: *app-deploy
