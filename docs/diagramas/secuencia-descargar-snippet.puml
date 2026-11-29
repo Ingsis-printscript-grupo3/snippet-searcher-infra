@@ -1,0 +1,93 @@
+@startuml SnippetSearcher_Secuencia_Descargar_Snippet
+
+title Secuencia: descargar snippet original o formateado (historia 13)
+
+skinparam sequenceMessageAlign center
+skinparam responseMessageBelowArrow true
+skinparam maxMessageSize 260
+skinparam shadowing false
+
+autonumber
+
+actor Usuario as USER
+participant "UI web" as UI
+participant "nginx" as NGINX
+participant "snippet-service" as SNIPPET
+participant "permission-service" as PERM
+participant "printscript-service" as PS
+collections "bucket\n(contenedor snippets)" as BUCKET
+database "snippet-db" as SDB
+
+legend right
+  |= Notación |= Significado |
+  | <b>-></b> | request sincrónico |
+  | <b>--></b> | respuesta |
+  | /api/... | path público; nginx lo quita y reenvía al servicio |
+endlegend
+
+USER -> UI : "Descargar" (original o formateado)
+UI -> NGINX : GET /api/snippets/{id}/download?formatted=true|false\nAuthorization: Bearer JWT
+NGINX -> SNIPPET : GET /snippets/{id}/download?formatted=...
+activate SNIPPET
+SNIPPET -> SNIPPET : valida JWT (JWKS, iss, aud, exp)\nobtiene sub
+SNIPPET -> PERM : GET /internal/permissions/check?resourceType=SNIPPET\n&resourceId={id}&userId={sub}\nAuthorization: Bearer JWT (propagado)
+PERM --> SNIPPET : 200 {type: OWNER | READ | NONE}
+
+alt type = NONE
+  SNIPPET --> NGINX : 404
+  NGINX --> UI : 404
+  UI --> USER : el snippet no existe
+else type = READ u OWNER
+  SNIPPET -> SDB : SELECT name, language, language_version, owner_id,\ncontent_key, formatted_key FROM snippet WHERE id = {id}
+  SDB --> SNIPPET : snippet
+
+  alt formatted = false
+    SNIPPET -> BUCKET : GET snippets/{id}/original
+    BUCKET --> SNIPPET : 200 contenido
+    SNIPPET --> NGINX : 200 contenido\nContent-Disposition: attachment; filename={name}
+    NGINX --> UI : 200
+    UI --> USER : descarga el original
+  else formatted = true
+    alt formatted_key no es null (formateo al día)
+      SNIPPET -> BUCKET : GET snippets/{id}/formatted
+      BUCKET --> SNIPPET : 200 contenido formateado
+      SNIPPET --> NGINX : 200 contenido formateado\nContent-Disposition: attachment; filename={name}
+      NGINX --> UI : 200
+      UI --> USER : descarga el formateado
+    else formatted_key = null (nunca se formateó o quedó desactualizado)
+      SNIPPET -> SDB : SELECT rule_config\nWHERE user_id = {owner_id} AND language AND type = FORMAT
+      SDB --> SNIPPET : overrides de reglas del OWNER
+      opt reglas por defecto no cacheadas
+        SNIPPET -> PS : GET /rules?type=FORMAT\nvía LanguageClient, red interna, sin token
+        PS --> SNIPPET : 200 [{name, valueType, default}]
+      end
+      SNIPPET -> SNIPPET : combina defaults + overrides del OWNER
+      SNIPPET -> BUCKET : GET snippets/{id}/original
+      BUCKET --> SNIPPET : 200 contenido
+      SNIPPET -> PS : POST /format {content, version, rules}\nvía LanguageClient, red interna, sin token
+      activate PS
+      alt formateo ok
+        PS --> SNIPPET : 200 {formatted}
+        SNIPPET --> NGINX : 200 contenido formateado (no se persiste)\nContent-Disposition: attachment; filename={name}
+        NGINX --> UI : 200
+        UI --> USER : descarga el formateado
+      else error de sintaxis (p. ej. inválido con el parser nuevo)
+        PS --> SNIPPET : error {errors:[{type, message, line, column}]}
+        SNIPPET --> NGINX : 422 {errors:[{type, message, line, column}]}
+        NGINX --> UI : 422
+        UI --> USER : no se puede formatear: muestra\nregla, línea y columna
+      end
+      deactivate PS
+    end
+  end
+end
+deactivate SNIPPET
+
+note over SNIPPET, SDB
+  El original ({id}/original) nunca se sobrescribe por formateo.
+  formatted_key se pone en null cuando cambia el contenido (PUT)
+  o las reglas de formato del owner (PUT /rules/format); en ese
+  caso la descarga formatea on demand y no guarda el resultado.
+end note
+
+@enduml
