@@ -36,7 +36,9 @@ x-app-deploy: &app-deploy
     parallelism: 1
     order: start-first
     failure_action: rollback
-    monitor: 30s
+    # mayor que el start-period del HEALTHCHECK (120s): si fuera menor, Swarm daria el update por
+    # bueno mientras el contenedor todavia arranca y el rollback no se disparara nunca
+    monitor: 150s
   rollback_config:
     order: start-first
 
@@ -86,6 +88,7 @@ services:
         parallelism: 1
         order: start-first
         failure_action: rollback
+        # 30s alcanza: nginx no tiene healthcheck y levanta en un segundo
         monitor: 30s
 
   # se llega por el proxy, en /snippets
