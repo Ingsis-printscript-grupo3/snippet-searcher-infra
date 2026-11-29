@@ -1,6 +1,7 @@
 # ADR-016: Alertas: qué se avisa, cómo se detecta y dónde quedan definidas
 
 - **Estado**: aceptada (2026-11-29).
+- **Implementación**: parcial, documentada en [`../alertas.md`](../alertas.md). Están el monitor synthetic y la alerta de servicio caído, las dos probadas en vivo. Faltan la condición de alerta sobre el synthetic, la de tasa de errores y la de la DLQ (esta última no tiene sentido hasta que snippet-service tenga DLQ).
 - **Resuelve**: N14 de `auditoria/01-faltantes.md` (no hay alertas) y la prueba "apagar la VM: ¿llega una alerta? ¿dónde está definida?".
 - **Depende de**:
   - ADR-004, para el chequeo profundo (`/api/actuator/health` público). Mientras no esté, se usa `/health` del proxy.

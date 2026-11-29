@@ -1,6 +1,7 @@
 # ADR-014: La UI guarda la sesión de Auth0 en `localStorage`
 
 - **Estado**: aceptada (2026-11-29). La tomó la PR printscript-ui#6 (Feli) y se documenta acá después.
+- **Implementación**: pendiente. Depende de las PRs printscript-ui#6 y #7, que quedaron a cargo de Eliseo.
 - **Resuelve**: dónde guarda la UI el access token. Ningún ADR anterior lo cubría.
 - **Depende de**:
   - ADR-003: la UI manda el JWT como Bearer en cada pedido.

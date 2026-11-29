@@ -1,6 +1,7 @@
 # ADR-013: Qué se corrige en cada diferencia entre `docs/01-arquitectura.md` y el código
 
 - **Estado**: aceptada (2026-11-29)
+- **Implementación**: parcial. Se corrigieron las divergencias que entraron con los cambios de observabilidad e infraestructura. Las que dependen de los ADR postergados (003, 004, 010) siguen abiertas.
 - **Resuelve**: el anexo de `auditoria/01-faltantes.md`, "lo que afirma `docs/01-arquitectura.md` y el código no hace" (13 filas), y N17.
 
 ## Contexto

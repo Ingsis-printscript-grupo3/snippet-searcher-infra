@@ -1,6 +1,7 @@
 # ADR-010: Re-evaluación con cada versión nueva del parser: printscript-service avisa al arrancar
 
 - **Estado**: aceptada (2026-11-29)
+- **Implementación**: postergada. printscript-service no publica `language-events` y snippet-service no re-evalúa al cambiar la versión del parser.
 - **Resuelve**: E4 de `auditoria/01-faltantes.md` (F24), en la parte de cómo se detecta la versión nueva. Qué pasa con los snippets que dejan de ser válidos se decide en ADR-011.
 - **Confirma**, con un ajuste: `docs/01-arquitectura.md` §8.2 y §8.3. Ya describían el stream `language-events`, `evaluated_with` y el job `REEVALUATE`.
 - **Se relaciona con**: ADR-009. El deploy de printscript-service con la librería nueva es el primer caso real.

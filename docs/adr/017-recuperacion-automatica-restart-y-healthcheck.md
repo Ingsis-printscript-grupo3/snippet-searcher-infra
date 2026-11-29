@@ -1,6 +1,7 @@
 # ADR-017: Recuperación automática: política de restart y qué mide el healthcheck
 
 - **Estado**: aceptada (2026-11-29).
+- **Implementación**: **hecha y verificada** el 2026-11-29. `restart_policy: condition: any` en los cuatro bloques del stack, HEALTHCHECK contra `/actuator/health/liveness` con `start-period` de 120s, `management.endpoint.health.probes.enabled=true` en los tres servicios y `/actuator/health/**` abierto en el `SecurityConfig` de permission-service.
 - **Resuelve**: la prueba "tirar un container: ¿se levanta solo?". Corrige N15 de `auditoria/01-faltantes.md`, que daba los healthchecks por buenos sin mirar qué miden.
 - **Depende de**: nada. Se complementa con ADR-016, que usa el health completo desde afuera.
 - **Detalle de la auditoría**: `auditoria/03-decisiones-observabilidad.md`.
@@ -22,7 +23,7 @@ restart_policy:
 | Cómo se tira | Java (los 3 servicios) | Postgres, Redis, nginx |
 |---|---|---|
 | `docker kill` o `docker rm -f` (SIGKILL) | 137 → se reinicia | 137 → se reinicia |
-| `docker stop` (la señal de parada de la imagen) | La JVM termina por SIGTERM: 143 → se reinicia | Paran prolijamente y salen con **0** → con `on-failure`, **no se reinician** (a confirmar en el ensayo: la doc de Docker no lo dice para servicios, solo para jobs) |
+| `docker stop` (la señal de parada de la imagen) | La JVM termina por SIGTERM: 143 → se reinicia | Paran prolijamente y salen con **0** → con `on-failure`, **no se reinician** (confirmado el 2026-11-29 en la VM de dev: tras un `docker compose stop`, Postgres queda en **0** y la JVM en **143**) |
 | `docker service scale x=0` o `docker service rm` | No vuelve con ninguna política: es lo que se pidió | Ídem |
 
 Si el profesor hace `docker stop` de `snippet-db`, la base puede quedar abajo.

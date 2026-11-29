@@ -1,6 +1,7 @@
 # ADR-011: Re-evaluación: los snippets que dejan de ser válidos quedan marcados, y se vuelven a correr los tests
 
 - **Estado**: aceptada (2026-11-29)
+- **Implementación**: postergada, junto con ADR-010.
 - **Resuelve**: el resto de E4 en `auditoria/01-faltantes.md` (F24): qué hace la re-evaluación con cada snippet.
 - **Depende de**:
   - ADR-010: cómo se dispara la re-evaluación.
