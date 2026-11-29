@@ -62,7 +62,7 @@
 
 **Canal:** un *destination* de email con los mails del grupo, en un *workflow* que toma las dos políticas. Si el grupo usa Discord o Slack, un webhook ahí además del mail.
 
-**Tiempo hasta el aviso, con la VM apagada:** el ping corre cada minuto. La condición abre el incidente cuando falla, y el mail tarda uno o dos minutos más. **Esperable: entre 2 y 5 minutos.** Hay que medirlo en el ensayo (checklist de `03-decisiones-observabilidad.md`), porque el profesor espera en vivo.
+**Tiempo hasta el aviso, con la VM apagada:** lo que quedó armado está en [`../alertas.md`](../alertas.md) y difiere de lo que se planeó acá. El monitor synthetic corre cada 5 minutos, no cada minuto. El aviso con la VM apagada lo da la condición de pérdida de señal (5 minutos sin datos): **unos 6 minutos**. Una condición sobre el synthetic, con dos fallos y ventana de 10 minutos, tardaría unos 12. Hay que medirlo en el ensayo, porque el profesor espera en vivo.
 
 ## Por qué
 
@@ -95,7 +95,7 @@
 
 ## Para la defensa
 
-- **"Apagamos la VM. ¿Llega una alerta?"** Sí. Un monitor de New Relic pide `https://<dominio>/health` cada minuto desde dos lugares de internet. Si falla, abre un incidente y manda un mail al grupo. Tarda entre 2 y 5 minutos (decir el número medido en el ensayo).
+- **"Apagamos la VM. ¿Llega una alerta?"** Sí. Al apagarse la VM, los servicios dejan de mandarle datos a New Relic; con 5 minutos sin señal se abre un incidente y llega un mail al grupo. Tarda unos 6 minutos (decir el número medido en el ensayo). Además, un monitor synthetic pide `https://<dominio>/health` cada 5 minutos desde internet (ver `alertas.md`).
 - **"¿Dónde está definida?"** En New Relic → Alerts, política `snippet-searcher-dev`, condición "Sitio no responde". La definición está copiada en `snippet-searcher-infra/docs/alertas.md`.
 - **"¿Por qué no alertan con el agente de APM?"** Porque el agente vive dentro de la VM: si la VM se apaga, no hay quien avise. Lo usamos para la otra mitad: "un servicio dejó de reportar", que mira la ausencia de datos.
 - **"¿Por qué no un umbral de error rate para esto?"** Porque con la VM apagada no hay datos, y la falta de datos no supera ningún umbral. Para eso existe la pérdida de señal.

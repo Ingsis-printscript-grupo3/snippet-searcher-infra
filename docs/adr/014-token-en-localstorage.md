@@ -1,7 +1,7 @@
 # ADR-014: La UI guarda la sesión de Auth0 en `localStorage`
 
 - **Estado**: aceptada (2026-11-29). La tomó la PR printscript-ui#6 (Feli) y se documenta acá después.
-- **Implementación**: pendiente. Depende de las PRs printscript-ui#6 y #7, que quedaron a cargo de Eliseo.
+- **Implementación**: hecha el 2026-11-29 con las PRs printscript-ui#6 y #7. El Cypress de la cátedra pasa 13 de 13 en local. Falta bajar *Token Expiration* de la API a 1 o 2 h en el panel de Auth0, que es parte del argumento de este ADR.
 - **Resuelve**: dónde guarda la UI el access token. Ningún ADR anterior lo cubría.
 - **Depende de**:
   - ADR-003: la UI manda el JWT como Bearer en cada pedido.
