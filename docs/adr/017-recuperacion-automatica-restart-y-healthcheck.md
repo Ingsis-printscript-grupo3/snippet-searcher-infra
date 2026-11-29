@@ -1,9 +1,9 @@
 # ADR-017: Recuperación automática: política de restart y qué mide el healthcheck
 
 - **Estado**: aceptada (2026-11-29).
-- **Implementación**: **hecha y verificada** el 2026-11-29. `restart_policy: condition: any` en los cuatro bloques del stack, HEALTHCHECK contra `/actuator/health/liveness` con `start-period` de 120s, `management.endpoint.health.probes.enabled=true` en los tres servicios y `/actuator/health/**` abierto en el `SecurityConfig` de permission-service y de snippet-service.
+- **Implementación**: **hecha y verificada** el 2026-11-29. `restart_policy: condition: any` en todos los servicios del stack (los anchors `x-app-deploy` y `x-db-deploy`, y los bloques propios del proxy, la UI y asset-service), HEALTHCHECK contra `/actuator/health/liveness` con `start-period` de 120s, `management.endpoint.health.probes.enabled=true` en los tres servicios y `/actuator/health/**` abierto en el `SecurityConfig` de permission-service y de snippet-service.
 - **Resuelve**: la prueba "tirar un container: ¿se levanta solo?". Corrige N15 de `auditoria/01-faltantes.md`, que daba los healthchecks por buenos sin mirar qué miden.
-- **Depende de**: nada. Se complementa con ADR-016, que usa el health completo desde afuera.
+- **Depende de**: nada. Se complementa con ADR-016. La idea era que ADR-016 mirara el health completo desde afuera, pero eso depende del prefijo `/api` de ADR-004, que no está: hoy el monitor externo pide `/health` del proxy, que contesta `proxy ok` sin preguntarle a los servicios.
 - **Detalle de la auditoría**: `auditoria/03-decisiones-observabilidad.md`.
 
 ## Contexto
@@ -102,7 +102,7 @@ Si el profesor hace `docker stop` de `snippet-db`, la base puede quedar abajo.
 
 - Antes del cambio, para tener el "antes": `docker stop` de `snippet-db` y ver si vuelve con `on-failure`.
 - Después: `docker stop`, `docker kill` y `docker rm -f` contra snippet-service, snippet-db y el proxy. Los tres vuelven en todos los casos.
-- `docker service scale snippet-searcher_redis=0`: snippet-service y printscript-service **no** se reinician, `/api/actuator/health` da `DOWN`, y llega la alerta. Después `scale ...=1`.
+- `docker service scale snippet-searcher_redis=0`: snippet-service y printscript-service **no** se reinician, `/api/actuator/health` da `DOWN`, y llega la alerta (pendiente: `/api/actuator/health` no es público hasta ADR-004). Después `scale ...=1`.
 
 **Qué cambia en el código**
 
@@ -119,6 +119,6 @@ Si el profesor hace `docker stop` de `snippet-db`, la base puede quedar abajo.
 
 - **"Tiro este container. ¿Se levanta solo?"** Sí. Swarm tiene `restart_policy: any`: cualquier salida del contenedor, con el código que sea, genera una tarea nueva a los 5 segundos. Lo muestro con `docker service ps snippet-searcher_snippet-service`. Un servicio Java tarda en quedar `healthy` lo que se haya medido en el ensayo (el `start-period` es de 120 s: se subió de 40 s después de que, el 2026-11-29, los deploys a una VM recién prendida no llegaran a quedar `healthy` a tiempo).
 - **"¿Por qué `any` y no `on-failure`?"** Porque con `on-failure` lo que vuelve depende del código de salida. Una base que se para prolijamente sale con 0, y Swarm la da por terminada (contar lo que dio el ensayo del "antes"). Ninguno de nuestros servicios debería terminar nunca.
-- **"¿Y si se cae la base? ¿Reinician snippet-service?"** No. El healthcheck de Docker mira solo si el proceso está vivo (liveness). Reiniciarlo no arregla la base. Lo que sí pasa es que el health completo, que mira New Relic desde afuera, da `DOWN` y nos llega la alerta.
+- **"¿Y si se cae la base? ¿Reinician snippet-service?"** No. El healthcheck de Docker mira solo si el proceso está vivo (liveness). Reiniciarlo no arregla la base. Hoy ninguna alerta mira la base directamente: el monitor externo pide `/health` del proxy, que no la consulta. Lo que puede avisar es la alerta de tasa de errores (más de 10% en 5 minutos), si los pedidos empiezan a fallar. El health completo mirado desde afuera queda para cuando esté ADR-004.
 - **"¿Qué es un healthcheck para Swarm?"** Es el comando que Docker corre cada 10 s dentro del contenedor. Swarm lo usa para dos cosas: en un deploy espera a que el nuevo esté `healthy` antes de bajar el viejo, y si uno queda `unhealthy`, lo reemplaza.
 - **"Si escalo a 0, ¿vuelve?"** No, y está bien: es el estado que pedí. La política de restart cubre las caídas, no las órdenes.

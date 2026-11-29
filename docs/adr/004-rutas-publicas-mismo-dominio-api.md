@@ -1,7 +1,7 @@
 # ADR-004: Rutas públicas: la UI y la API en el mismo dominio, con la API bajo `/api`, y sin CORS
 
 - **Estado**: aceptada (2026-11-29)
-- **Implementación**: postergada. nginx enruta `/snippets` y `/users` sin el prefijo `/api`, la UI no está en el stack, y el CORS sigue configurado en snippet-service (`common/CorsConfig.kt`) con los dominios de los dos ambientes.
+- **Implementación**: parcial. Desde snippet-searcher-infra#15 (2026-11-29) la UI está en el stack y el proxy la sirve en el mismo dominio que la API: todo lo que no es una ruta del backend va a la UI. Falta el resto: nginx enruta `/snippets`, `/jobs/<id>`, `/file-types`, `/rules/<algo>` y `/users` sin el prefijo `/api`, y el CORS sigue configurado en snippet-service (`common/CorsConfig.kt`) con los dominios de los dos ambientes.
 - **Resuelve**: la parte de rutas de E2 en `auditoria/01-faltantes.md` (N09, N10, y la falta de ruta de F18 y F19). La parte de deploy de E2 va en ADR-005 a ADR-007.
 - **Confirma**: `docs/01-arquitectura.md` §7.1, que ya prometía el prefijo `/api`.
 

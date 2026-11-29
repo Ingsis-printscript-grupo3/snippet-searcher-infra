@@ -8,7 +8,7 @@ estado de cada una está al principio de su archivo.
 | 001 | Cantidad de servicios. Está en [01-arquitectura.md](../01-arquitectura.md), sección 3 | hecha |
 | 002 | Un repositorio por servicio. Está en [01-arquitectura.md](../01-arquitectura.md), sección 4 | hecha |
 | [003](003-identidad-y-autenticacion-entre-servicios.md) | Identidad de punta a punta y autenticación entre servicios | parcial |
-| [004](004-rutas-publicas-mismo-dominio-api.md) | Rutas públicas: la UI y la API en el mismo dominio, con la API bajo `/api`, y sin CORS | postergada |
+| [004](004-rutas-publicas-mismo-dominio-api.md) | Rutas públicas: la UI y la API en el mismo dominio, con la API bajo `/api`, y sin CORS | parcial |
 | [005](005-deploy-solo-desde-infra.md) | Un solo camino de deploy: solo el repo de infra toca las VMs | postergada |
 | [006](006-promover-la-misma-imagen.md) | De dev a prod se promueve la misma imagen, no se reconstruye | postergada |
 | [007](007-auth0-un-tenant-por-ambiente.md) | Auth0: un tenant por ambiente, y la UI lee su configuración al arrancar | postergada |
@@ -20,7 +20,7 @@ estado de cada una está al principio de su archivo.
 | [013](013-divergencias-doc-codigo.md) | Qué se corrige en cada diferencia entre `docs/01-arquitectura.md` y el código | parcial |
 | [014](014-token-en-localstorage.md) | La UI guarda la sesión de Auth0 en `localStorage` | hecha (falta bajar el vencimiento del token en Auth0) |
 | [015](015-traza-a-traves-de-redis.md) | La traza de New Relic cruza Redis, y el camino feliz deja logs | postergada |
-| [016](016-alertas.md) | Alertas: qué se avisa, cómo se detecta y dónde quedan definidas | parcial |
+| [016](016-alertas.md) | Alertas: qué se avisa, cómo se detecta y dónde quedan definidas | parcial (falta solo la de la DLQ) |
 | [017](017-recuperacion-automatica-restart-y-healthcheck.md) | Recuperación automática: política de restart y qué mide el healthcheck | **hecha** |
 
 Los ADR citan documentos de una auditoría que no está en este repo (`auditoria/01-faltantes.md`,

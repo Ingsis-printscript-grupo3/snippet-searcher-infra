@@ -1,7 +1,7 @@
 # ADR-016: Alertas: qué se avisa, cómo se detecta y dónde quedan definidas
 
 - **Estado**: aceptada (2026-11-29).
-- **Implementación**: parcial, documentada en [`../alertas.md`](../alertas.md). Están el monitor synthetic y la alerta de servicio caído, las dos probadas en vivo. Faltan la condición de alerta sobre el synthetic, la de tasa de errores y la de la DLQ (esta última no tiene sentido hasta que snippet-service tenga DLQ).
+- **Implementación**: parcial (falta solo la de la DLQ), documentada en [`../alertas.md`](../alertas.md). Están el monitor synthetic y cuatro condiciones: VM caída, servicio caído, sitio caído (sobre el synthetic) y tasa de errores. Las de VM y servicio se probaron en vivo. Falta solo la de la DLQ, que no tiene sentido hasta que snippet-service tenga DLQ. Lo armado difiere de la decisión de abajo en tres cosas: hay **una sola política** (`snippet-searcher`) para los dos ambientes y no una por ambiente; **sí se instaló el agente de infraestructura** en la VM, y de ahí sale la alerta de VM caída; y el synthetic corre cada 5 minutos desde una sola ubicación (São Paulo).
 - **Resuelve**: N14 de `auditoria/01-faltantes.md` (no hay alertas) y la prueba "apagar la VM: ¿llega una alerta? ¿dónde está definida?".
 - **Depende de**:
   - ADR-004, para el chequeo profundo (`/api/actuator/health` público). Mientras no esté, se usa `/health` del proxy.
@@ -62,7 +62,7 @@
 
 **Canal:** un *destination* de email con los mails del grupo, en un *workflow* que toma las dos políticas. Si el grupo usa Discord o Slack, un webhook ahí además del mail.
 
-**Tiempo hasta el aviso, con la VM apagada:** lo que quedó armado está en [`../alertas.md`](../alertas.md) y difiere de lo que se planeó acá. El monitor synthetic corre cada 5 minutos, no cada minuto. El aviso con la VM apagada lo da la condición de pérdida de señal (5 minutos sin datos): **unos 6 minutos**. Una condición sobre el synthetic, con dos fallos y ventana de 10 minutos, tardaría unos 12. Hay que medirlo en el ensayo, porque el profesor espera en vivo.
+**Tiempo hasta el aviso, con la VM apagada:** lo que quedó armado está en [`../alertas.md`](../alertas.md) y difiere de lo que se planeó acá. El monitor synthetic corre cada 5 minutos, no cada minuto. El aviso con la VM apagada lo da la condición de pérdida de señal (5 minutos sin datos): **unos 6 minutos**. La condición sobre el synthetic (`Sitio caido - el synthetic no responde`), con dos fallos y ventana de 10 minutos, tarda unos 12: está configurada, pero no figura entre las pruebas de `alertas.md`. Hay que medirlo en el ensayo, porque el profesor espera en vivo.
 
 ## Por qué
 
@@ -95,8 +95,8 @@
 
 ## Para la defensa
 
-- **"Apagamos la VM. ¿Llega una alerta?"** Sí. Al apagarse la VM, los servicios dejan de mandarle datos a New Relic; con 5 minutos sin señal se abre un incidente y llega un mail al grupo. Tarda unos 6 minutos (decir el número medido en el ensayo). Además, un monitor synthetic pide `https://<dominio>/health` cada 5 minutos desde internet (ver `alertas.md`).
-- **"¿Dónde está definida?"** En New Relic → Alerts, política `snippet-searcher-dev`, condición "Sitio no responde". La definición está copiada en `snippet-searcher-infra/docs/alertas.md`.
-- **"¿Por qué no alertan con el agente de APM?"** Porque el agente vive dentro de la VM: si la VM se apaga, no hay quien avise. Lo usamos para la otra mitad: "un servicio dejó de reportar", que mira la ausencia de datos.
+- **"Apagamos la VM. ¿Llega una alerta?"** Sí. Al apagarse la VM, el agente de infraestructura y los agentes de los servicios dejan de mandarle datos a New Relic; con 5 minutos sin señal se abre un incidente y llega un mail al grupo. Tarda unos 6 minutos (decir el número medido en el ensayo). Además, un monitor synthetic pide `https://<dominio>/health` cada 5 minutos desde internet (ver `alertas.md`).
+- **"¿Dónde está definida?"** En New Relic → Alerts, política `snippet-searcher`. Con la VM apagada salta la condición `VM caida - el host dejo de reportar`. La definición está copiada en `snippet-searcher-infra/docs/alertas.md`.
+- **"Si los agentes viven dentro de la VM, ¿cómo avisan cuando se apaga?"** No avisan ellos: lo que salta es la ausencia de sus datos. New Relic nota que la VM (agente de infraestructura) o un servicio (agente de APM) lleva 5 minutos sin reportar. Lo que no depende de nada adentro de la VM es el synthetic, que pregunta desde afuera.
 - **"¿Por qué no un umbral de error rate para esto?"** Porque con la VM apagada no hay datos, y la falta de datos no supera ningún umbral. Para eso existe la pérdida de señal.
 - **"¿Por qué no Terraform?"** Para cuatro condiciones es una herramienta más y una API key que puede modificar toda la cuenta. Preferimos el panel con la doc al lado.
