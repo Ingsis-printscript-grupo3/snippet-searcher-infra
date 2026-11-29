@@ -24,8 +24,11 @@ x-app-deploy: &app-deploy
   resources:
     limits:
       memory: 768M
+  # any y no on-failure: con on-failure, un proceso que sale limpio (codigo 0) no se reinicia.
+  # La JVM ante SIGTERM sale con 143, asi que estos tres ya estaban cubiertos; los que quedaban
+  # caidos eran las bases, Redis y el proxy. Una sola regla para todo el stack es mas simple
   restart_policy:
-    condition: on-failure
+    condition: any
     delay: 5s
   # rolling update: levanta el contenedor nuevo, espera a que el HEALTHCHECK de la imagen de healthy y
   # recien ahi baja el viejo. Si el nuevo no levanta, vuelve a la version anterior
@@ -33,7 +36,9 @@ x-app-deploy: &app-deploy
     parallelism: 1
     order: start-first
     failure_action: rollback
-    monitor: 30s
+    # mayor que el start-period del HEALTHCHECK (120s): si fuera menor, Swarm daria el update por
+    # bueno mientras el contenedor todavia arranca y el rollback no se disparara nunca
+    monitor: 150s
   rollback_config:
     order: start-first
 
@@ -43,8 +48,10 @@ x-db-deploy: &db-deploy
   resources:
     limits:
       memory: 256M
+  # any y no on-failure: postgres y redis ante un docker stop salen con codigo 0, y con
+  # on-failure Swarm no los vuelve a levantar. Quedaban caidos hasta que alguien lo notara
   restart_policy:
-    condition: on-failure
+    condition: any
     delay: 5s
   update_config:
     order: stop-first
@@ -73,13 +80,15 @@ services:
       resources:
         limits:
           memory: 128M
+      # any y no on-failure: nginx ante un docker stop sale con codigo 0 y no se reiniciaria
       restart_policy:
-        condition: on-failure
+        condition: any
         delay: 5s
       update_config:
         parallelism: 1
         order: start-first
         failure_action: rollback
+        # 30s alcanza: nginx no tiene healthcheck y levanta en un segundo
         monitor: 30s
 
   # se llega por el proxy, en /snippets
@@ -200,8 +209,9 @@ services:
       resources:
         limits:
           memory: 512M
+      # any: una sola regla para todo el stack, ver x-app-deploy
       restart_policy:
-        condition: on-failure
+        condition: any
         delay: 5s
 
   azurite:
