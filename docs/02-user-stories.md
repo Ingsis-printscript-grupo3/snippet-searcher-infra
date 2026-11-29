@@ -1158,13 +1158,20 @@ Escenario: Auth0 no disponible o con rate limit
   Cuando la Management API de Auth0 falla o responde 429
   Entonces la respuesta es 503 con un mensaje claro y la UI puede reintentar
 
-Escenario: búsqueda vacía o muy corta
-  Cuando search tiene menos de 2 caracteres (decisión del equipo)
-  Entonces la respuesta es 200 con una lista vacía
+Escenario: sin texto se lista a todos
+  Dado que en Auth0 existen "maria@example.com", "mario@example.com" y "juan@example.com"
+  Cuando el usuario envía GET /api/users?page=0 sin search
+  Entonces recibe la primera página de todos los usuarios
+  Y no se recibe a sí mismo
+
+Escenario: filtra desde la primera letra
+  Cuando el usuario envía GET /api/users?search=j&page=0
+  Entonces recibe a Juan
+  Y no recibe a María ni a Mario
 ```
 
 **Componentes:** UI, nginx, permission-service, Auth0 Management API.
-**Notas técnicas (no son criterios de aceptación):** permission-service reusa el token M2M (client credentials, scope `read:users`) hasta que vence y cachea los resultados de búsqueda durante un período corto (decisión del equipo), para no pegarle a Auth0 en cada tecla. Con search de menos de 2 caracteres no se llama a Auth0.
+**Notas técnicas (no son criterios de aceptación):** permission-service reusa el token M2M (client credentials, scope `read:users`) hasta que vence y cachea los resultados de búsqueda durante un período corto (decisión del equipo), para no pegarle a Auth0 en cada tecla. Sin search se devuelve la primera página en vez de una lista vacía, porque la consigna (historia 7) pide elegir de un listado que se va filtrando a medida que se escribe.
 **Endpoint:** `GET /api/users?search=&page=`.
 **Prioridad:** Must, porque sin ella no se puede hacer la historia 7. **Estado:** Entregable 1: diseño.
 **Estimación:** 3 puntos. Integración con una API externa, token M2M y caché.
