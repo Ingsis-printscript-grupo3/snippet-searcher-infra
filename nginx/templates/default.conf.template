@@ -59,7 +59,8 @@ server {
         set $snippet_service http://snippet-service:8080; # en variable, si no nginx no actualiza la ip
         proxy_pass $snippet_service$request_uri;    # para reponer la ruta que la variable hace perder
     }
-    location /jobs/ {
+    # con algo despues de la barra: /jobs/<id> es del back, /jobs a secas no existe en la API
+    location ~ ^/jobs/.+ {
         set $snippet_jobs http://snippet-service:8080;
         proxy_pass $snippet_jobs$request_uri;
     }
@@ -67,9 +68,10 @@ server {
         set $snippet_filetypes http://snippet-service:8080;
         proxy_pass $snippet_filetypes$request_uri;
     }
-    # con barra final a proposito: /rules/<tipo> es el endpoint del back, pero /rules a secas es
-    # una pantalla de la UI. nginx matchea por prefijo, y /rules no empieza con "/rules/"
-    location /rules/ {
+    # Solo /rules/<algo> va al back: /rules/formatting y /rules/linting son endpoints, pero /rules
+    # es una pantalla de la UI. No alcanza con "location /rules/", porque nginx redirige /rules a
+    # /rules/ con un 301 y ahi la pantalla terminaba pidiendosela al backend, que responde 401
+    location ~ ^/rules/.+ {
         set $snippet_rules http://snippet-service:8080;
         proxy_pass $snippet_rules$request_uri;
     }
