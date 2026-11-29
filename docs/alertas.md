@@ -107,6 +107,44 @@ esta alerta. El stack tiene `restart_policy: condition: any`, así que Swarm lo 
 en segundos y la señal nunca llega a cortarse 5 minutos. Para que salte hace falta que el
 servicio quede realmente abajo: escalar a 0, apagar la VM, o un contenedor que no logre arrancar.
 
+### 4. Alerta: el sitio no responde desde afuera
+
+| | |
+| --- | --- |
+| Nombre | `Sitio caido - el synthetic no responde` |
+| Señal | `SELECT filter(count(*), WHERE result = 'FAILED') FROM SyntheticCheck ... FACET location, monitorName` |
+| Ventana | 10 minutos |
+| Umbral | más de **1 fallo** dentro de una ventana |
+| Streaming | `Event timer`, con 120 segundos de espera |
+
+**Qué cubre que las otras no.** La de host avisa si la VM se muere y la de servicios si una app
+deja de reportar, pero ninguna de las dos ve el caso de **la VM viva y el proxy caído**: los
+agentes siguen mandando datos felices mientras el sitio no responde desde afuera. Esta sí.
+
+**Por qué dos fallos y no uno.** El monitor corre cada 5 minutos; un fallo suelto puede ser un
+hipo de red. Dos seguidos es el sitio abajo.
+
+**Por qué la ventana de 10 minutos y el `Event timer`.** Los datos llegan espaciados, uno cada 5
+minutos. Con la ventana de 1 minuto que viene por defecto, el valor sería 1 en un minuto y 0 en
+los cuatro siguientes, y un umbral sostenido no se cumpliría nunca. Y con el temporizador en 5
+segundos, New Relic cerraría la ventana antes de que llegue el chequeo y contaría de menos.
+
+Desde que el sitio se cae hasta el aviso pasan unos 12 minutos: la ventana más la espera.
+
+### 5. Alerta: tasa de errores alta
+
+| | |
+| --- | --- |
+| Nombre | `Tasa de errores alta` |
+| Señal | `Error rate (%)` de APM, en los cuatro servicios |
+| Umbral | **más de 10%** en 5 minutos |
+
+**Por qué 10% y no 1%.** Con poco tráfico, dos o tres 401 de alguien probando ya dan un
+porcentaje alto. Un 10% sostenido cinco minutos es algo que está realmente mal.
+
+Es la única de las cinco que avisa de un sistema que **está arriba pero responde mal**. Las otras
+cuatro detectan ausencias; esta detecta fallas.
+
 ## Lo que se probó, y cuánto tardó
 
 | Prueba | Resultado |
@@ -129,8 +167,6 @@ estaba callado: la pérdida de señal necesita **haber visto señal antes** para
 
 | Alerta | Por qué no está |
 | --- | --- |
-| Condición sobre el synthetic | el monitor existe y corre, pero no tiene una condición de alerta enganchada. Cubriría un caso que las otras dos no: proxy caído con la VM viva |
-| Tasa de errores por servicio | priorización: no llegamos |
 | Mensajes en la DLQ | `snippet-service` todavía no tiene DLQ para sus consumidores, así que no habría nada que contar |
 
 ## Levantar esto en un ambiente nuevo
@@ -138,7 +174,13 @@ estaba callado: la pérdida de señal necesita **haber visto señal antes** para
 1. Instalar el agente de infraestructura en la VM y poner su `display_name`.
 2. Desplegar el stack con `NEW_RELIC_LICENSE_KEY` en el entorno: los agentes de Java ya viajan
    dentro de cada imagen.
-3. Duplicar el synthetic cambiando el dominio.
+3. Duplicar el **synthetic** cambiando el dominio, y agregar el monitor nuevo a la condición
+   `Sitio caido - el synthetic no responde`.
+4. Agregar las entidades `-prod` a las condiciones `Servicio caido - dejo de reportar` y
+   `Tasa de errores alta`.
 
-Las dos condiciones de alerta y el workflow **no hay que duplicarlos**: la de host no está
-filtrada, y la de servicios se amplía agregando las entidades `-prod` a la misma condición.
+**El workflow y el destination no se tocan**: filtran por la policy `snippet-searcher`, así que
+cualquier condición nueva que se cuelgue de esa policy avisa sola.
+
+Y la condición de **host caído no hay que tocarla**: no está filtrada por host, así que la VM de
+prod ya entra. De hecho, mientras prod esté apagada, ese issue figura abierto.
