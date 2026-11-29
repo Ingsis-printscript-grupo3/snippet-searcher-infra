@@ -1,6 +1,7 @@
 # ADR-009: Las violaciones de lint traen el id de la regla desde la librería, en una versión nueva
 
 - **Estado**: aceptada (2026-11-29). Precisada el mismo día con la revisión de calidad de la librería (`auditoria/04-calidad-printscript.md`): número de versión, `@JvmOverloads`, alcance de la migración y claves como contrato.
+- **Implementación**: postergada. La librería sigue en 1.1.0 y las violaciones de lint no traen el id de la regla.
 - **Resuelve**: E3 de `auditoria/01-faltantes.md`. Cubre F11 y completa la parte de "regla" de F05.
 - **Se relaciona con**: E4. Deployar printscript-service con esta versión es la primera "versión nueva del parser" que dispara la re-evaluación de todos los snippets (ADR-010).
 

@@ -1,6 +1,7 @@
 # ADR-006: De dev a prod se promueve la misma imagen, no se reconstruye
 
 - **Estado**: aceptada (2026-11-29)
+- **Implementación**: postergada. Un merge a `prod` reconstruye la imagen en vez de promover la que ya se probó en dev.
 - **Resuelve**: la parte "promoción de dev a prod" de E2 en `auditoria/01-faltantes.md` (N05 b y c).
 - **Depende de**: ADR-005, que establece que solo infra deploya y que el `TAG` del stack es el nombre de la rama.
 - **Sigue**: ADR-007, cómo la imagen de la UI sirve para los dos ambientes.

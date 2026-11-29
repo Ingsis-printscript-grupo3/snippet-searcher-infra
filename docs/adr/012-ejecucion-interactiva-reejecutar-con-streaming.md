@@ -1,6 +1,7 @@
 # ADR-012: Ejecución interactiva y output en vivo: re-ejecutar con los inputs acumulados, transmitiendo la salida línea por línea
 
 - **Estado**: aceptada (2026-11-29)
+- **Implementación**: postergada. La cátedra difirió US9 y US10. `/executions` recibe todos los inputs juntos y devuelve la salida al final.
 - **Resuelve**: E5 de `auditoria/01-faltantes.md` (F16, F17 y F23): historias 9 y 10, y ejecutar un snippet.
 - **Resuelve también**: el conflicto que dejó abierto `docs/01-arquitectura.md` §12.5, que decía que la historia 10 exigía una sesión con estado, y que eso chocaba con un printscript-service sin estado.
 - **Depende de**:

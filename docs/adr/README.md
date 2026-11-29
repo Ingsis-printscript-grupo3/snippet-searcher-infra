@@ -3,25 +3,25 @@
 Cada ADR registra una decisión: el contexto, las opciones, cuál se eligió y por qué no las otras. El
 estado de cada una está al principio de su archivo.
 
-| ADR | Decisión |
-| --- | --- |
-| 001 | Cantidad de servicios. Está en [01-arquitectura.md](../01-arquitectura.md), sección 3 |
-| 002 | Un repositorio por servicio. Está en [01-arquitectura.md](../01-arquitectura.md), sección 4 |
-| [003](003-identidad-y-autenticacion-entre-servicios.md) | Identidad de punta a punta y autenticación entre servicios |
-| [004](004-rutas-publicas-mismo-dominio-api.md) | Rutas públicas: la UI y la API en el mismo dominio, con la API bajo `/api`, y sin CORS |
-| [005](005-deploy-solo-desde-infra.md) | Un solo camino de deploy: solo el repo de infra toca las VMs |
-| [006](006-promover-la-misma-imagen.md) | De dev a prod se promueve la misma imagen, no se reconstruye |
-| [007](007-auth0-un-tenant-por-ambiente.md) | Auth0: un tenant por ambiente, y la UI lee su configuración al arrancar |
-| [008](008-docker-secrets.md) | Los secretos del stack van como Docker secrets |
-| [009](009-id-de-regla-de-lint-en-la-libreria.md) | Las violaciones de lint traen el id de la regla desde la librería, en una versión nueva |
-| [010](010-reevaluacion-aviso-al-arrancar.md) | Re-evaluación con cada versión nueva del parser: printscript-service avisa al arrancar |
-| [011](011-reevaluacion-invalidos-y-tests.md) | Re-evaluación: los snippets que dejan de ser válidos quedan marcados, y se vuelven a correr los tests |
-| [012](012-ejecucion-interactiva-reejecutar-con-streaming.md) | Ejecución interactiva y output en vivo: re-ejecutar con los inputs acumulados, transmitiendo la salida línea por línea |
-| [013](013-divergencias-doc-codigo.md) | Qué se corrige en cada diferencia entre `docs/01-arquitectura.md` y el código |
-| [014](014-token-en-localstorage.md) | La UI guarda la sesión de Auth0 en `localStorage` |
-| [015](015-traza-a-traves-de-redis.md) | La traza de New Relic cruza Redis, y el camino feliz deja logs |
-| [016](016-alertas.md) | Alertas: qué se avisa, cómo se detecta y dónde quedan definidas |
-| [017](017-recuperacion-automatica-restart-y-healthcheck.md) | Recuperación automática: política de restart y qué mide el healthcheck |
+| ADR | Decisión | Implementación |
+| --- | --- | --- |
+| 001 | Cantidad de servicios. Está en [01-arquitectura.md](../01-arquitectura.md), sección 3 | hecha |
+| 002 | Un repositorio por servicio. Está en [01-arquitectura.md](../01-arquitectura.md), sección 4 | hecha |
+| [003](003-identidad-y-autenticacion-entre-servicios.md) | Identidad de punta a punta y autenticación entre servicios | parcial |
+| [004](004-rutas-publicas-mismo-dominio-api.md) | Rutas públicas: la UI y la API en el mismo dominio, con la API bajo `/api`, y sin CORS | postergada |
+| [005](005-deploy-solo-desde-infra.md) | Un solo camino de deploy: solo el repo de infra toca las VMs | postergada |
+| [006](006-promover-la-misma-imagen.md) | De dev a prod se promueve la misma imagen, no se reconstruye | postergada |
+| [007](007-auth0-un-tenant-por-ambiente.md) | Auth0: un tenant por ambiente, y la UI lee su configuración al arrancar | postergada |
+| [008](008-docker-secrets.md) | Los secretos del stack van como Docker secrets | postergada |
+| [009](009-id-de-regla-de-lint-en-la-libreria.md) | Las violaciones de lint traen el id de la regla desde la librería, en una versión nueva | postergada |
+| [010](010-reevaluacion-aviso-al-arrancar.md) | Re-evaluación con cada versión nueva del parser: printscript-service avisa al arrancar | postergada |
+| [011](011-reevaluacion-invalidos-y-tests.md) | Re-evaluación: los snippets que dejan de ser válidos quedan marcados, y se vuelven a correr los tests | postergada |
+| [012](012-ejecucion-interactiva-reejecutar-con-streaming.md) | Ejecución interactiva y output en vivo: re-ejecutar con los inputs acumulados, transmitiendo la salida línea por línea | postergada |
+| [013](013-divergencias-doc-codigo.md) | Qué se corrige en cada diferencia entre `docs/01-arquitectura.md` y el código | parcial |
+| [014](014-token-en-localstorage.md) | La UI guarda la sesión de Auth0 en `localStorage` | pendiente |
+| [015](015-traza-a-traves-de-redis.md) | La traza de New Relic cruza Redis, y el camino feliz deja logs | postergada |
+| [016](016-alertas.md) | Alertas: qué se avisa, cómo se detecta y dónde quedan definidas | parcial |
+| [017](017-recuperacion-automatica-restart-y-healthcheck.md) | Recuperación automática: política de restart y qué mide el healthcheck | **hecha** |
 
 Los ADR citan documentos de una auditoría que no está en este repo (`auditoria/01-faltantes.md`,
 `auditoria/02-arquitectura-objetivo.md` y otros). Esas referencias son al material de trabajo del

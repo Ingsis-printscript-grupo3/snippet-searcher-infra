@@ -1,6 +1,7 @@
 # ADR-007: Auth0: un tenant por ambiente, y la UI lee su configuración al arrancar
 
 - **Estado**: aceptada (2026-11-29)
+- **Implementación**: postergada. Hay **un solo tenant** para los dos ambientes: `AUTH0_DOMAIN` y `AUTH0_AUDIENCE` están fijos en `.github/workflows/cd.yml`, así que prod usaría el tenant de dev. La UI tampoco lee su configuración al arrancar: le llega como build-arg.
 - **Resuelve**: Auth0 por ambiente, dentro de E2 en `auditoria/01-faltantes.md` (N01: la UI se construye sin la configuración de Auth0).
 - **Depende de**:
   - ADR-003: qué se configura en Auth0.

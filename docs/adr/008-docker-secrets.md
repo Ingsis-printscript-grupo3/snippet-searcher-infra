@@ -1,6 +1,7 @@
 # ADR-008: Los secretos del stack van como Docker secrets
 
 - **Estado**: aceptada (2026-11-29)
+- **Implementación**: postergada. Las contraseñas de las bases y el secreto M2M viajan como **variables de entorno**, desde los secrets del environment de GitHub. Se dejó afuera a propósito: Postgres aplica la contraseña solo al crear el volumen, así que es el cambio más fácil de romper a dos días de la entrega.
 - **Resuelve**: el manejo de secretos dentro de E2 en `auditoria/01-faltantes.md`. Lo había dejado pendiente ADR-003.
 - **Depende de**:
   - ADR-005: solo infra deploya.

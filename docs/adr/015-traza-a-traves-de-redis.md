@@ -1,6 +1,7 @@
 # ADR-015: La traza de New Relic cruza Redis, y el camino feliz deja logs
 
 - **Estado**: aceptada (2026-11-29).
+- **Implementación**: postergada. La traza **sincrónica** sí funciona entera: un `POST /snippets` se ve en New Relic con 167 spans cruzando snippet-service, printscript-service, asset-service y permission-service, con sus logs asociados. Lo que falta es que el contexto de la traza viaje dentro del mensaje de Redis, así que se corta al entrar a la cola.
 - **Resuelve**: la prueba de "a partir de un log, encontrar todos los logs de la misma traza, aunque el pedido pase por Redis". Completa N13 de `auditoria/01-faltantes.md` y el "id de correlación" que `docs/01-arquitectura.md` (línea 592 del commit `0685fda`) deja "a futuro".
 - **Depende de**: nada. Toca los mismos archivos que la robustez de los streams (paso 5 de `02-arquitectura-objetivo.md`), así que conviene hacerlo en el mismo paso o justo después.
 - **Detalle de la auditoría**: `auditoria/03-decisiones-observabilidad.md`.

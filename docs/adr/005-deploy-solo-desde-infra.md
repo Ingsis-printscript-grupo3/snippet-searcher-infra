@@ -1,6 +1,7 @@
 # ADR-005: Un solo camino de deploy: solo el repo de infra toca las VMs
 
 - **Estado**: aceptada (2026-11-29)
+- **Implementación**: postergada. Cada repo de servicio despliega el suyo: su propio CD entra por SSH a la VM y corre `docker service update`. El repo de infra despliega el stack completo en cada push a `dev` o `prod`.
 - **Resuelve**: la parte "quién deploya" de E2 en `auditoria/01-faltantes.md` (N05 a, b y d; también N01 para la UI).
 - **Siguen**:
   - Cómo pasa una imagen de dev a prod: ADR-006.
