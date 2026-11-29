@@ -91,6 +91,26 @@ services:
         # 30s alcanza: nginx no tiene healthcheck y levanta en un segundo
         monitor: 30s
 
+  # la interfaz. Su imagen es un nginx que sirve los archivos estaticos y nada mas: no publica
+  # puertos ni habla con la API, de eso se encarga el proxy de adelante
+  ui:
+    image: ghcr.io/ingsis-printscript-grupo3/printscript-ui:${TAG}
+    networks:
+      - backend
+    deploy:
+      replicas: 1
+      resources:
+        limits:
+          memory: 128M
+      restart_policy:
+        condition: any
+        delay: 5s
+      update_config:
+        parallelism: 1
+        order: start-first
+        failure_action: rollback
+        monitor: 30s
+
   # se llega por el proxy, en /snippets
   snippet-service:
     image: ghcr.io/ingsis-printscript-grupo3/snippet-service:${TAG:?falta TAG}

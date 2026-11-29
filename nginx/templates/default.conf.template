@@ -59,11 +59,31 @@ server {
         set $snippet_service http://snippet-service:8080; # en variable, si no nginx no actualiza la ip
         proxy_pass $snippet_service$request_uri;    # para reponer la ruta que la variable hace perder
     }
+    location /jobs/ {
+        set $snippet_jobs http://snippet-service:8080;
+        proxy_pass $snippet_jobs$request_uri;
+    }
+    location = /file-types {
+        set $snippet_filetypes http://snippet-service:8080;
+        proxy_pass $snippet_filetypes$request_uri;
+    }
+    # con barra final a proposito: /rules/<tipo> es el endpoint del back, pero /rules a secas es
+    # una pantalla de la UI. nginx matchea por prefijo, y /rules no empieza con "/rules/"
+    location /rules/ {
+        set $snippet_rules http://snippet-service:8080;
+        proxy_pass $snippet_rules$request_uri;
+    }
+
     # reenvia a permission-service:8081
     location /users {
         set $permission_service http://permission-service:8081;
         proxy_pass $permission_service$request_uri;
     }
 
-    # La UI (location /) se agrega cuando este la imagen del fork.
+    # todo lo demas es la UI. Su contenedor es un nginx que solo sirve archivos estaticos: el
+    # ruteo a la API lo hace este proxy, no aquel. Va ultimo porque matchea cualquier cosa
+    location / {
+        set $ui http://ui:80;
+        proxy_pass $ui$request_uri;
+    }
 }
