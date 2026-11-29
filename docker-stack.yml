@@ -24,8 +24,9 @@ x-app-deploy: &app-deploy
   resources:
     limits:
       memory: 768M
-  # any y no on-failure: un docker stop sale con codigo 0, y con on-failure Swarm no lo vuelve
-  # a levantar. Asi el servicio se recupera solo lo tiren como lo tiren
+  # any y no on-failure: con on-failure, un proceso que sale limpio (codigo 0) no se reinicia.
+  # La JVM ante SIGTERM sale con 143, asi que estos tres ya estaban cubiertos; los que quedaban
+  # caidos eran las bases, Redis y el proxy. Una sola regla para todo el stack es mas simple
   restart_policy:
     condition: any
     delay: 5s
@@ -45,6 +46,8 @@ x-db-deploy: &db-deploy
   resources:
     limits:
       memory: 256M
+  # any y no on-failure: postgres y redis ante un docker stop salen con codigo 0, y con
+  # on-failure Swarm no los vuelve a levantar. Quedaban caidos hasta que alguien lo notara
   restart_policy:
     condition: any
     delay: 5s
@@ -75,7 +78,7 @@ services:
       resources:
         limits:
           memory: 128M
-      # any y no on-failure: un docker stop sale con codigo 0 y no se reiniciaria
+      # any y no on-failure: nginx ante un docker stop sale con codigo 0 y no se reiniciaria
       restart_policy:
         condition: any
         delay: 5s
@@ -203,7 +206,7 @@ services:
       resources:
         limits:
           memory: 512M
-      # any y no on-failure: un docker stop sale con codigo 0 y no se reiniciaria
+      # any: una sola regla para todo el stack, ver x-app-deploy
       restart_policy:
         condition: any
         delay: 5s
