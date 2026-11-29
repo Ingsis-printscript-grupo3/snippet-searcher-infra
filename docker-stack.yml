@@ -24,8 +24,10 @@ x-app-deploy: &app-deploy
   resources:
     limits:
       memory: 768M
+  # any y no on-failure: un docker stop sale con codigo 0, y con on-failure Swarm no lo vuelve
+  # a levantar. Asi el servicio se recupera solo lo tiren como lo tiren
   restart_policy:
-    condition: on-failure
+    condition: any
     delay: 5s
   # rolling update: levanta el contenedor nuevo, espera a que el HEALTHCHECK de la imagen de healthy y
   # recien ahi baja el viejo. Si el nuevo no levanta, vuelve a la version anterior
@@ -44,7 +46,7 @@ x-db-deploy: &db-deploy
     limits:
       memory: 256M
   restart_policy:
-    condition: on-failure
+    condition: any
     delay: 5s
   update_config:
     order: stop-first
@@ -73,8 +75,9 @@ services:
       resources:
         limits:
           memory: 128M
+      # any y no on-failure: un docker stop sale con codigo 0 y no se reiniciaria
       restart_policy:
-        condition: on-failure
+        condition: any
         delay: 5s
       update_config:
         parallelism: 1
@@ -200,8 +203,9 @@ services:
       resources:
         limits:
           memory: 512M
+      # any y no on-failure: un docker stop sale con codigo 0 y no se reiniciaria
       restart_policy:
-        condition: on-failure
+        condition: any
         delay: 5s
 
   azurite:
