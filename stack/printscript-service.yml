@@ -1,0 +1,33 @@
+# printscript-service. Stateless: no tiene base (Redis es la cola de trabajos, no su base, y esta en
+# redis.yml). Despues del primer deploy, la imagen la actualiza el CD de printscript-service (ADR-018).
+# Los bloques deploy estan explicados en snippet-service.yml
+
+services:
+  printscript-service:
+    image: ghcr.io/ingsis-printscript-grupo3/printscript-service:${TAG:?falta TAG}
+    environment:
+      NEW_RELIC_APP_NAME: printscript-service-${TAG}
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+    secrets:
+      # el unico secreto que recibe: la config de New Relic, fuera de /run/secrets. Este servicio
+      # corre codigo de los usuarios, asi que no recibe ninguna contraseña
+      - source: newrelic_config
+        target: /app/newrelic/newrelic.yml
+    networks:
+      - backend
+    deploy:
+      replicas: 1
+      resources:
+        limits:
+          memory: 768M
+      restart_policy:
+        condition: any
+        delay: 5s
+      update_config:
+        parallelism: 1
+        order: start-first
+        failure_action: rollback
+        monitor: 150s
+      rollback_config:
+        order: start-first

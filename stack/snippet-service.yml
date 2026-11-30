@@ -1,0 +1,111 @@
+# snippet-service y lo que es solo suyo: su base, su volumen y su contraseña. Despues del primer
+# deploy, la imagen la actualiza el CD de snippet-service (ADR-018); este archivo define el resto.
+#
+# Swarm ignora depends_on: cada servicio arranca cuando puede y, si su base todavia no esta, se cae y
+# Swarm lo vuelve a levantar (restart_policy) hasta que conecta.
+#
+# Los bloques deploy de los servicios propios y de las bases se repiten en cada archivo: los anchors
+# de YAML (&, <<) no cruzan de un archivo a otro (ADR-019). Las explicaciones estan aca
+
+services:
+  # se llega por el proxy, en /snippets
+  snippet-service:
+    image: ghcr.io/ingsis-printscript-grupo3/snippet-service:${TAG:?falta TAG}
+    environment:
+      # el resto de la config del agente (trazas distribuidas, logs) esta en newrelic/newrelic.yml.
+      # El app name lleva el TAG: es lo que separa dev de prod en New Relic
+      NEW_RELIC_APP_NAME: snippet-service-${TAG}
+      DB_URL: jdbc:postgresql://snippet-db:5432/snippets
+      # el usuario no es secreto (ADR-008); la contraseña llega como archivo, en secrets
+      DB_USER: ${SNIPPET_DB_USER:?falta SNIPPET_DB_USER}
+      PRINTSCRIPT_SERVICE_URL: http://printscript-service:8080
+      PERMISSION_SERVICE_URL: http://permission-service:8081
+      ASSET_SERVICE_URL: http://asset-service:8080
+      # solo el dominio del ambiente. Hace falta aunque la UI este en el mismo dominio: snippet-service
+      # no tiene forward-headers-strategy, asi que Spring ve el pedido como http y un Origin https le
+      # parece cruzado
+      CORS_ALLOWED_ORIGINS: https://${DOMAIN:?falta DOMAIN}
+      # para validar el token de cada pedido: quien lo firma y para que API tiene que ser. No son
+      # secretos y son los mismos en dev y en prod
+      AUTH0_DOMAIN: dev-wqgopwbv8wx1t2ip.us.auth0.com
+      AUTH0_AUDIENCE: https://snippet-searcher-api
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+    secrets:
+      # Spring lee /run/secrets con configtree: cada archivo es una propiedad con su nombre, asi que
+      # ${DB_PASSWORD} de application.properties toma el contenido de este archivo
+      - source: snippet_db_password
+        target: DB_PASSWORD
+      # encima del newrelic.yml que trae la imagen: el agente lo lee de ahi al arrancar
+      - source: newrelic_config
+        target: /app/newrelic/newrelic.yml
+    networks:
+      - backend
+    # 768M y no 512M: medido en dev con el agente de New Relic adentro, snippet-service quedaba al 95%
+    # del limite y permission-service al 92%
+    deploy:
+      replicas: 1
+      resources:
+        limits:
+          memory: 768M
+      # any y no on-failure: con on-failure, un proceso que sale limpio (codigo 0) no se reinicia.
+      # La JVM ante SIGTERM sale con 143, asi que los servicios ya estaban cubiertos; los que quedaban
+      # caidos eran las bases, Redis y el proxy. Una sola regla para todo el stack es mas simple
+      restart_policy:
+        condition: any
+        delay: 5s
+      # rolling update: levanta el contenedor nuevo, espera a que el HEALTHCHECK de la imagen de healthy
+      # y recien ahi baja el viejo. Si el nuevo no levanta, vuelve a la version anterior
+      update_config:
+        parallelism: 1
+        order: start-first
+        failure_action: rollback
+        # mayor que el start-period del HEALTHCHECK (120s): si fuera menor, Swarm daria el update por
+        # bueno mientras el contenedor todavia arranca y el rollback no se disparara nunca
+        monitor: 150s
+      rollback_config:
+        order: start-first
+
+  snippet-db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: snippets
+      POSTGRES_USER: ${SNIPPET_DB_USER}
+      # la imagen oficial lee la contraseña de este archivo. Solo la usa al crear la base: la de dev y
+      # prod ya existe, y sigue con la contraseña que tenia
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - source: snippet_db_password
+        target: db_password
+    volumes:
+      - snippet-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - backend
+    # las bases: un solo contenedor por volumen, nunca dos escribiendo los mismos datos
+    deploy:
+      replicas: 1
+      resources:
+        limits:
+          memory: 256M
+      # any y no on-failure: postgres y redis ante un docker stop salen con codigo 0, y con
+      # on-failure Swarm no los vuelve a levantar. Quedaban caidos hasta que alguien lo notara
+      restart_policy:
+        condition: any
+        delay: 5s
+      update_config:
+        order: stop-first
+
+volumes:
+  snippet-data:
+
+secrets:
+  # el CD escribe el archivo desde el secret de GitHub del ambiente. El nombre lleva un hash del valor:
+  # un secret de Swarm no se puede editar, asi que una contraseña nueva es un secret nuevo
+  snippet_db_password:
+    name: snippet_db_password_${SNIPPET_DB_PASSWORD_HASH:?falta SNIPPET_DB_PASSWORD_HASH}
+    file: ../secrets/snippet_db_password

@@ -11,20 +11,47 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # valores de mentira: solo importa que el archivo resuelva. Si el stack pide una variable nueva
-      # y no se agrega aca, el check falla igual que fallaria el deploy
-      - name: Validate docker-stack.yml
+      - name: Revisar los scripts
+        run: shellcheck scripts/*.sh
+
+      # el mismo script que corre el CD, con valores de mentira: prueba que arma los cuatro archivos y
+      # sus hashes. Los hashes quedan en el entorno de los pasos siguientes
+      - name: Escribir secretos de prueba
+        env:
+          SNIPPET_DB_PASSWORD: ci
+          PERMISSION_DB_PASSWORD: ci
+          AUTH0_M2M_CLIENT_SECRET: ci
+          NEW_RELIC_LICENSE_KEY: ci
+        run: |
+          ./scripts/escribir-secrets.sh >> "$GITHUB_ENV"
+          grep -q "license_key: 'ci'" secrets/newrelic.yml
+
+      # cada archivo de stack/ tiene que estar en la lista del CD, y al reves: un archivo nuevo que no
+      # se agrega ahi nunca se deployaria. base.yml va primero, porque las rutas relativas salen de ahi
+      - name: Comparar los archivos del stack con la lista del CD
+        run: |
+          sed -n '/file: >-/,/detach:/p' .github/workflows/cd.yml | grep -o 'stack/[a-z-]*\.yml' > en-el-cd.txt
+          ls stack/*.yml | sort > en-stack.txt
+          diff <(sort en-el-cd.txt) en-stack.txt
+          [ "$(head -n 1 en-el-cd.txt)" = stack/base.yml ]
+
+      # valores de mentira: solo importa que el stack resuelva. Si un archivo pide una variable nueva y
+      # no se agrega aca, el check falla igual que fallaria el deploy. docker stack config hace el mismo
+      # merge de archivos que docker stack deploy
+      - name: Validar el stack combinado
         env:
           TAG: dev
           SNIPPET_DB_USER: ci
-          SNIPPET_DB_PASSWORD: ci
           PERMISSION_DB_USER: ci
-          PERMISSION_DB_PASSWORD: ci
           INFRA_DIR: /tmp
           DOMAIN: example.com
-          NEW_RELIC_LICENSE_KEY: ci
-          AUTH0_DOMAIN: example.auth0.com
-          AUTH0_AUDIENCE: ci
           AUTH0_M2M_CLIENT_ID: ci
-          AUTH0_M2M_CLIENT_SECRET: ci
-        run: docker compose -f docker-stack.yml config --quiet
+        run: |
+          archivos=$(sed 's/^/-c /' en-el-cd.txt | tr '\n' ' ')
+          # shellcheck disable=SC2086
+          docker stack config $archivos > stack-combinado.yml
+          # ninguna variable de entorno con nombre de secreto: van como Docker secrets (ADR-008)
+          if grep -nE '^ +[A-Z0-9_]*(PASSWORD|SECRET|LICENSE_KEY): ' stack-combinado.yml; then
+            echo "::error::Hay secretos en el environment de algun servicio"
+            exit 1
+          fi

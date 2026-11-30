@@ -1,0 +1,44 @@
+# la config del agente de New Relic de los cuatro servicios instrumentados (snippet-service,
+# permission-service, printscript-service y asset-service). Reemplaza al newrelic.yml que trae cada
+# imagen, y es lo unico que lleva la license key (ADR-008).
+#
+# scripts/escribir-secrets.sh le pone la key a license_key con envsubst, escribe el resultado en secrets/newrelic.yml
+# y el stack lo crea como Docker secret. Asi la key no queda en el environment de ningun contenedor.
+# Lo que cambia por servicio (el app name) sigue entrando por la variable NEW_RELIC_APP_NAME, que le
+# gana a este archivo.
+#
+# Lo que no esta aca usa el default del agente, que es el mismo que traia el newrelic.yml de la imagen.
+
+common: &default_settings
+  license_key: '${NEW_RELIC_LICENSE_KEY}'
+  # a stdout y no a un archivo: el usuario no root de las imagenes no puede escribir en /app
+  log_file_name: STDOUT
+  log_level: info
+  # el agente propaga el id del pedido de un servicio al siguiente, asi New Relic arma el recorrido
+  # completo de una peticion en vez de tres pedazos sueltos
+  distributed_tracing:
+    enabled: true
+  # los logs salen con el id de la traza pegado: desde una traza lenta se ve el log de ese pedido
+  application_logging:
+    enabled: true
+    forwarding:
+      enabled: true
+    metrics:
+      enabled: true
+  transaction_tracer:
+    record_sql: obfuscated
+  # son APIs: no hay HTML donde meter el script de browser
+  browser_monitoring:
+    auto_instrument: false
+  # apagadas igual que en el newrelic.yml de la imagen
+  class_transformer:
+    com.newrelic.instrumentation.servlet-user:
+      enabled: false
+    com.newrelic.instrumentation.spring-aop-2:
+      enabled: false
+    com.newrelic.instrumentation.jdbc-resultset:
+      enabled: false
+
+# el agente toma la seccion de su ambiente (production si no se le dice otro) sobre common
+production:
+  <<: *default_settings
