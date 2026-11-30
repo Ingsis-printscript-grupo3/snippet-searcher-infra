@@ -59,7 +59,9 @@ solo al crear el volumen, así que para cambiarla además hay que hacer `ALTER U
 
 El CD no espera a que converja todo el stack: `docker stack deploy` corre con `detach: true`, y
 `scripts/esperar-updates.sh` espera solo a los servicios que ese deploy cambió, todos a la vez
-(ADR-020). Un merge que no toca el stack termina en segundos, sin reiniciar nada.
+(ADR-020). Al final mira 30 s que todo el stack siga entero: falla si un servicio está caído o
+se reinicia. Un merge que no toca el stack debería terminar en unos 35 s, sin reiniciar nada (probado
+en un Swarm de prueba; falta verificar en dev).
 
 Después de cada deploy, el CD corre `scripts/revisar-stack.sh` en la VM: deja en el resumen del job
 qué secrets y qué variables (solo los nombres) tiene cada servicio, y falla si alguna variable tiene
