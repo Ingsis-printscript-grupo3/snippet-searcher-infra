@@ -8,35 +8,94 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    # con detach false el deploy espera a que todo converja. Si un servicio queda reiniciandose en
+    # bucle, el job se corta aca y no a las 6 horas
+    timeout-minutes: 20
     # el environment de GitHub se llama igual que la rama: dev y prod tienen los mismos secrets con valores distintos
     environment: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
 
-      # entra por SSH a la VM y corre docker stack deploy contra su Swarm. resolve_image (por default
-      # always) hace que Swarm vuelva a preguntarle a ghcr por el tag: si cambio la imagen, la baja
+      # los secretos de la aplicacion pasan por el runner una sola vez: este paso los escribe en
+      # secrets/ (que esta en .gitignore) y el deploy los carga en Swarm como Docker secrets (ADR-008).
+      # No vuelven a aparecer en ningun env: ni en el del deploy ni en el de los contenedores.
+      # Lo unico que sale de aca es un hash corto de cada archivo, para el nombre del secret: un secret
+      # de Swarm no se puede editar, asi que un valor nuevo tiene que ser un secret nuevo
+      - name: Escribir los secretos en archivos
+        id: secrets
+        env:
+          SNIPPET_DB_PASSWORD: ${{ secrets.SNIPPET_DB_PASSWORD }}
+          PERMISSION_DB_PASSWORD: ${{ secrets.PERMISSION_DB_PASSWORD }}
+          AUTH0_M2M_CLIENT_SECRET: ${{ secrets.AUTH0_M2M_CLIENT_SECRET }}
+          NEW_RELIC_LICENSE_KEY: ${{ secrets.NEW_RELIC_LICENSE_KEY }}
+        run: |
+          ./scripts/escribir-secrets.sh >> "$GITHUB_OUTPUT"
+          # desde cuando mirar rollbacks despues del deploy. 60 s antes, por si el reloj del runner y
+          # el de la VM no coinciden del todo
+          echo "DEPLOY_START=$(( $(date +%s) - 60 ))" >> "$GITHUB_OUTPUT"
+
+      # entra por SSH a la VM y corre docker stack deploy contra su Swarm, con el stack armado por
+      # archivos: la base primero y despues uno por servicio (ADR-019). resolve_image (por default
+      # always) hace que Swarm vuelva a preguntarle a ghcr por el tag: si cambio la imagen, la baja.
+      # detach false: espera a que cada servicio termine su update. Si Swarm tuvo que volver a la
+      # version anterior, igual sale en verde (probado en un Swarm de prueba): lo mira el paso siguiente
       - name: Deploy stack
         uses: cssnr/stack-deploy-action@v1
         with:
           name: snippet-searcher
-          file: docker-stack.yml
+          file: >-
+            stack/base.yml
+            stack/proxy.yml
+            stack/ui.yml
+            stack/redis.yml
+            stack/snippet-service.yml
+            stack/permission-service.yml
+            stack/printscript-service.yml
+            stack/asset-service.yml
+          detach: false
           host: ${{ secrets.VM_HOST }}
           user: ${{ secrets.VM_USER }}
           ssh_key: ${{ secrets.VM_SSH_KEY }}
+        # solo configuracion: ningun valor de aca es secreto
         env:
           TAG: ${{ github.ref_name }}
-          SNIPPET_DB_USER: ${{ secrets.SNIPPET_DB_USER }}
-          SNIPPET_DB_PASSWORD: ${{ secrets.SNIPPET_DB_PASSWORD }}
           # la config de nginx se monta desde el repo clonado en la VM, en la misma ruta en dev y prod
           INFRA_DIR: /home/azureuser/snippet-searcher-infra
-          # el dominio del ambiente: nginx lo usa en el server_name y en la ruta del certificado
+          # el dominio del ambiente: nginx lo usa en el server_name y en la ruta del certificado, y
+          # snippet-service en CORS
           DOMAIN: ${{ secrets.VM_HOST }}
-          # la misma key en dev y en prod: lo que separa los ambientes es el app name, que lleva el TAG
-          NEW_RELIC_LICENSE_KEY: ${{ secrets.NEW_RELIC_LICENSE_KEY }}
+          # los usuarios de las bases y el client id de Auth0 no son secretos (ADR-008), pero ya estaban
+          # cargados como secrets de GitHub
+          SNIPPET_DB_USER: ${{ secrets.SNIPPET_DB_USER }}
           PERMISSION_DB_USER: ${{ secrets.PERMISSION_DB_USER }}
-          PERMISSION_DB_PASSWORD: ${{ secrets.PERMISSION_DB_PASSWORD }}
-          # el tenant y la API son los mismos en dev y en prod, y no son secretos
-          AUTH0_DOMAIN: dev-wqgopwbv8wx1t2ip.us.auth0.com
-          AUTH0_AUDIENCE: https://snippet-searcher-api
           AUTH0_M2M_CLIENT_ID: ${{ secrets.AUTH0_M2M_CLIENT_ID }}
-          AUTH0_M2M_CLIENT_SECRET: ${{ secrets.AUTH0_M2M_CLIENT_SECRET }}
+          # los hashes de los archivos de secretos, para el nombre de cada Docker secret
+          SNIPPET_DB_PASSWORD_HASH: ${{ steps.secrets.outputs.SNIPPET_DB_PASSWORD_HASH }}
+          PERMISSION_DB_PASSWORD_HASH: ${{ steps.secrets.outputs.PERMISSION_DB_PASSWORD_HASH }}
+          AUTH0_M2M_CLIENT_SECRET_HASH: ${{ steps.secrets.outputs.AUTH0_M2M_CLIENT_SECRET_HASH }}
+          NEWRELIC_CONFIG_HASH: ${{ steps.secrets.outputs.NEWRELIC_CONFIG_HASH }}
+
+      # lo que muestra un docker service inspect de cada servicio despues del deploy: nombres de los
+      # secrets que recibe y nombres de sus variables, nunca valores. Falla si alguna variable parece un
+      # secreto, o si algun servicio hizo rollback en este deploy (el paso anterior sale en verde igual)
+      - name: Revisar el stack en la VM
+        # tambien si el deploy fallo: la tabla muestra en que quedo cada servicio
+        if: always()
+        env:
+          DEPLOY_START: ${{ steps.secrets.outputs.DEPLOY_START }}
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+        # bash explicito corre con pipefail: sin esto el paso sale con el codigo de tee, siempre 0
+        shell: bash
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$VM_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          # todavia acepta cualquier host key, igual que el CD de los servicios (ADR-018, "Pendiente")
+          ssh -o StrictHostKeyChecking=no -i ~/.ssh/deploy_key "$VM_USER@$VM_HOST" sh -s -- "$DEPLOY_START" < scripts/revisar-stack.sh \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Borrar los archivos de secretos del runner
+        if: always()
+        run: rm -rf secrets ~/.ssh/deploy_key

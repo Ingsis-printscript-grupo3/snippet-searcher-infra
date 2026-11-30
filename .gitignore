@@ -15,3 +15,6 @@
 ### IntelliJ IDEA ###
 .idea
 *.iml
+
+# los archivos de secretos que escribe scripts/escribir-secrets.sh antes del deploy (ADR-008)
+secrets/

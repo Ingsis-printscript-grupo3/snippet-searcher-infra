@@ -1,0 +1,81 @@
+# permission-service y lo que es solo suyo: su base, su volumen y sus dos secretos. Despues del primer
+# deploy, la imagen la actualiza el CD de permission-service (ADR-018). Los bloques deploy estan
+# explicados en snippet-service.yml
+
+services:
+  permission-service:
+    image: ghcr.io/ingsis-printscript-grupo3/permission-service:${TAG:?falta TAG}
+    environment:
+      NEW_RELIC_APP_NAME: permission-service-${TAG}
+      DB_URL: jdbc:postgresql://permission-db:5432/permissions
+      DB_USER: ${PERMISSION_DB_USER:?falta PERMISSION_DB_USER}
+      AUTH0_DOMAIN: dev-wqgopwbv8wx1t2ip.us.auth0.com
+      AUTH0_AUDIENCE: https://snippet-searcher-api
+      # la aplicacion Machine to Machine con la que busca usuarios para compartir. El client id no es
+      # secreto; el client secret llega como archivo
+      AUTH0_M2M_CLIENT_ID: ${AUTH0_M2M_CLIENT_ID:?falta AUTH0_M2M_CLIENT_ID}
+    secrets:
+      # Spring los lee con configtree, cada uno como la propiedad de su nombre
+      - source: permission_db_password
+        target: DB_PASSWORD
+      - source: auth0_m2m_client_secret
+        target: AUTH0_M2M_CLIENT_SECRET
+      - source: newrelic_config
+        target: /app/newrelic/newrelic.yml
+    networks:
+      - backend
+    deploy:
+      replicas: 1
+      resources:
+        limits:
+          memory: 768M
+      restart_policy:
+        condition: any
+        delay: 5s
+      update_config:
+        parallelism: 1
+        order: start-first
+        failure_action: rollback
+        monitor: 150s
+      rollback_config:
+        order: start-first
+
+  permission-db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: permissions
+      POSTGRES_USER: ${PERMISSION_DB_USER}
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - source: permission_db_password
+        target: db_password
+    volumes:
+      - permission-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - backend
+    deploy:
+      replicas: 1
+      resources:
+        limits:
+          memory: 256M
+      restart_policy:
+        condition: any
+        delay: 5s
+      update_config:
+        order: stop-first
+
+volumes:
+  permission-data:
+
+secrets:
+  permission_db_password:
+    name: permission_db_password_${PERMISSION_DB_PASSWORD_HASH:?falta PERMISSION_DB_PASSWORD_HASH}
+    file: ../secrets/permission_db_password
+  auth0_m2m_client_secret:
+    name: auth0_m2m_client_secret_${AUTH0_M2M_CLIENT_SECRET_HASH:?falta AUTH0_M2M_CLIENT_SECRET_HASH}
+    file: ../secrets/auth0_m2m_client_secret

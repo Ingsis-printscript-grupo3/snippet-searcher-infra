@@ -11,7 +11,7 @@ el nombre: cada servicio reporta como `<servicio>-${TAG}` (`snippet-service-dev`
 
 | Fuente | Qué manda | Dónde se configura |
 | --- | --- | --- |
-| Agente de Java (APM) | pedidos, errores, trazas distribuidas y logs de los 4 servicios | `-javaagent` en el `Dockerfile` de cada servicio; las variables `NEW_RELIC_*` en `docker-stack.yml` |
+| Agente de Java (APM) | pedidos, errores, trazas distribuidas y logs de los 4 servicios | `-javaagent` en el `Dockerfile` de cada servicio; su config en `newrelic/newrelic.yml`, montada como Docker secret, y `NEW_RELIC_APP_NAME` en cada archivo de `stack/` |
 | Agente de infraestructura | CPU, memoria y disco de la VM, y sus contenedores | `apt install newrelic-infra` en cada VM, config en `/etc/newrelic-infra.yml` |
 | Synthetic | disponibilidad vista desde afuera de la infraestructura | panel de New Relic |
 

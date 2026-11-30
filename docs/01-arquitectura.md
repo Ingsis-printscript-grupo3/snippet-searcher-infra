@@ -553,7 +553,8 @@ READ sobre un snippet **cubre sus tests**.
 | `PERMISSION_SERVICE_URL` | snippet-service | Configuración |
 
 Los secretos **nunca se commitean**: en local, un `.env` ignorado por git (con `.env.example`
-sin valores reales); en la nube, el gestor de secretos del entorno.
+sin valores reales); en las VMs, Docker secrets de Swarm, que el contenedor ve como archivos en
+`/run/secrets` y no como variables (ADR-008).
 
 ---
 

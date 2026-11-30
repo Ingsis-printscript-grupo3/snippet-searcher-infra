@@ -35,7 +35,7 @@
 | Qué es | Se crean a mano en Alerts. Un `docs/alertas.md` en infra lista cada condición con su consulta, su umbral y su canal | Las políticas, condiciones, monitores y canales son archivos `.tf`. Un workflow hace `terraform apply` | Un script que crea todo por API |
 | "¿Dónde está definida?" | "En New Relic, en la política X. Acá está la copia en el repo" | "En este archivo" | "En este script" |
 | ¿El repo garantiza lo que hay en New Relic? | No: si alguien la cambia en el panel, la doc queda vieja | Sí, cada `apply` lo vuelve a dejar como dice el archivo | Solo cuando se corre |
-| Credencial nueva | Ninguna | Una **User API key**, que lee y escribe toda la cuenta. No es como la license key (solo de envío), así que la excepción de ADR-008 no la cubre: va como secret, y sin entrar a ningún contenedor | Ídem |
+| Credencial nueva | Ninguna | Una **User API key**, que lee y escribe toda la cuenta. No es como la license key, que solo sirve para enviar: va como secret, y sin entrar a ningún contenedor | Ídem |
 | Trabajo | Una hora en el panel, más la doc | Aprender Terraform, guardar el estado (`tfstate`) en algún lado, y el workflow | Escribir y mantener el script |
 
 ### Cómo se detecta "la VM no está"
