@@ -82,6 +82,7 @@ Se repitió el último caso con una imagen construida como en el CD (buildx, con
 - **Dos formas de deployar:** cada repo su servicio, e infra el stack. No se pisan: los dos dejan el mismo string, `:<rama>@<digest del tag>`.
 - **Si un deploy de servicio falla y hace rollback**, el tag `:<rama>` ya apunta a la imagen nueva. El próximo deploy de infra la vuelve a intentar.
 - **Una vez, después de mergear esto**, el próximo deploy de infra en dev reinicia los tres servicios: todavía tienen el string `:<sha>` de antes. Después ya no.
+- **El deploy no manda credenciales de ghcr** (`docker service update` sin `--with-registry-auth`). No hacen falta: los paquetes de los 3 servicios y de la UI son públicos (verificado el 2026-11-30 con la API de GitHub). Si alguno pasa a privado, la VM necesita un `docker login ghcr.io` con un token de solo lectura.
 - **El host key de la VM no se verifica** (`StrictHostKeyChecking=no`). Hay una propuesta aparte que pide un secret más por VM.
 
 **Qué tiene que hacer el equipo** (en GitHub, *Organization settings → Secrets and variables → Actions*)
