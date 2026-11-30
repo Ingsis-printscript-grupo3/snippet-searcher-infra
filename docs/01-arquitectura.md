@@ -589,7 +589,7 @@ permission-service).
 | Seguridad | JWT en snippet y permission, `/internal/**` y printscript-service fuera del proxy, secretos fuera del repo, M2M con scope mínimo |
 | Extensibilidad | Contrato Language, `ContentStore`, reglas genéricas, permisos por `resourceType` |
 | Calidad en CI | `./gradlew check` en cada PR y tests de contrato (07, 08) |
-| Observabilidad (futuro) | Hoy logs a stdout y `bulk_job`; a futuro health checks, métricas de streams y DLQ, id de correlación |
+| Observabilidad | New Relic: APM, logs y trazas distribuidas, que cruzan Redis Streams (ADR-015): cada log lleva el `trace.id` del pedido original y los de camino feliz llevan `snippetId`, `jobId` o `testId`. Alertas en ADR-016. A futuro: métricas de streams y DLQ |
 
 ---
 
