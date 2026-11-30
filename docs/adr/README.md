@@ -24,6 +24,7 @@ estado de cada una está al principio de su archivo.
 | [017](017-recuperacion-automatica-restart-y-healthcheck.md) | Recuperación automática: política de restart y qué mide el healthcheck | **hecha** (salvo el punto 3, que depende de 004) |
 | [018](018-cada-repo-deploya-su-servicio.md) | Cada repo deploya solo su servicio, en dev y en prod, con la imagen fijada por digest | **hecha y verificada en dev** (falta el primer deploy a prod y proteger `prod` en tres repos) |
 | [019](019-stack-separado-por-servicio.md) | El stack está separado en una base y un archivo por servicio | **hecha y verificada en dev** (falta el release a prod) |
+| [020](020-cd-espera-solo-lo-que-cambio.md) | El CD de infra espera solo a los servicios que cambiaron | hecha, probada en un Swarm de prueba (falta verificar en dev) |
 
 Los ADR citan documentos de una auditoría que no está en este repo (`auditoria/01-faltantes.md`,
 `auditoria/02-arquitectura-objetivo.md` y otros). Esas referencias son al material de trabajo del
