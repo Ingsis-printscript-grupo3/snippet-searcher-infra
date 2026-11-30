@@ -1,7 +1,7 @@
 # ADR-003: Identidad de punta a punta y autenticación entre servicios
 
 - **Estado**: aceptada (2026-11-28)
-- **Implementación**: parcial. La PR snippet-service#21 valida el JWT y toma el usuario del claim `sub`, pero sigue abierta. Falta el token M2M entre servicios: hoy `/internal/**` de permission-service no pide token y snippet-service manda `X-User-Id`.
+- **Implementación**: parcial. La PR snippet-service#21 (mergeada el 2026-11-29, junto con printscript-ui#6 y #7) valida el JWT y toma el usuario del claim `sub`; en dev, `/snippets` sin token responde 401. Falta el token M2M entre servicios: hoy `/internal/**` de permission-service no pide token y snippet-service manda `X-User-Id`.
 - **Resuelve**: E1 de `auditoria/01-faltantes.md` (F13, F14, F25, F26, N18)
 - **Modifica**: `docs/01-arquitectura.md` §9.2. El doc prometía propagar el JWT del usuario a permission-service; eso se reemplaza por un token M2M.
 - Numeración: ADR-001 (cantidad de servicios) y ADR-002 (multirepo) están en `docs/01-arquitectura.md`.
