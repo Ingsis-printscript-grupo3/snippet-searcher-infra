@@ -8,9 +8,10 @@
 #   - una vez al arrancar, PUT /rules/formatting con las mismas reglas que ya tiene el usuario: no
 #     cambia nada, pero dispara el reformateo masivo por Redis y deja la traza de ADR-015
 #
-# Que deja: nada. Crea UN snippet "trafico-demo-<fecha>" para el GET por id y lo borra al final,
-# aunque el script se corte. Los 400 y 422 van a /snippets/format, que no guarda. Lo unico que
-# queda es la fila del job de reformateo, que la API no deja borrar.
+# Que deja: no crea ni borra snippets. El GET por id usa el primero que ya tiene el usuario de
+# prueba (siempre tiene entre 1 y 9, ver limpiar-snippets-prueba.ps1), y los 400 y 422 van a
+# /snippets/format, que no guarda. El PUT de reglas si deja rastro: la fila del job, y las reglas
+# guardadas como propias del usuario aunque fueran las de por defecto (mismos valores).
 #
 # Uso:
 #   1. Entra a la app con el usuario de prueba. En las DevTools (F12) > Console:
@@ -49,7 +50,9 @@ if ($Ambiente -eq 'prod') {
 }
 
 $secure = Read-Host "Pega el access token del usuario de prueba" -AsSecureString
-$token = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
+$bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+try { $token = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) }
+finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
 # la consola de las DevTools lo muestra entre comillas, y es facil copiarlas
 $token = $token.Trim().Trim("'", '"')
 
@@ -103,7 +106,6 @@ function Send-Pedido {
 }
 
 $codigoValido = "let a: number = 1;`nprintln(a);"
-$demoId = $null
 $jobs = @()
 
 try {
@@ -113,18 +115,12 @@ try {
         Write-Host "GET /snippets con el token devolvio $($r.Status). El token vencio o esta mal copiado."
         return
     }
-
-    $nombre = "trafico-demo-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
-    $r = Send-Pedido -Tipo 'crear (setup)' -Esperado 200 -Metodo POST -Ruta '/snippets' -Body @{
-        name = $nombre; description = 'lo crea generar-trafico.ps1 y lo borra al terminar'
-        language = 'printscript'; content = $codigoValido
-    }
-    if ($r.Status -ne 200) {
-        Write-Host "No se pudo crear el snippet de prueba ($($r.Status)): $($r.Body)"
+    $snippets = ConvertFrom-Json $r.Body
+    $demoId = @($snippets)[0].id
+    if (-not $demoId) {
+        Write-Host "El usuario no tiene snippets: crea uno desde la UI y volve a correrlo."
         return
     }
-    $demoId = (ConvertFrom-Json $r.Body).id
-    Write-Host "Creado el snippet $nombre ($demoId)."
 
     # Redis: las mismas reglas de vuelta. Cada PUT crea un job y reformatea TODOS los snippets del
     # usuario, por eso va una sola vez y no en cada vuelta
@@ -139,6 +135,8 @@ try {
         } else {
             Write-Host "PUT /rules/formatting devolvio $($r.Status): $($r.Body)"
         }
+    } else {
+        Write-Host "GET /rules/formatting devolvio $($r.Status): esta corrida no pasa por Redis."
     }
 
     # Los tipos de pedido. El 404 queda afuera de -Alerta: el agente de Java por defecto no cuenta
@@ -158,7 +156,7 @@ try {
     }
 
     if ($Minutos -gt 0) { $plan = "$Minutos minutos" } else { $plan = "$Pedidos pedidos" }
-    Write-Host "`nMandando $plan contra $Ambiente, $PorcentajeErrores% de errores. Ctrl+C corta (y limpia igual).`n"
+    Write-Host "`nMandando $plan contra $Ambiente, $PorcentajeErrores% de errores. Ctrl+C corta y muestra el resumen.`n"
 
     $reloj = [Diagnostics.Stopwatch]::StartNew()
     $i = 0
@@ -198,11 +196,6 @@ try {
     }
 }
 finally {
-    if ($demoId) {
-        $r = Send-Pedido -Tipo 'borrar (setup)' -Esperado 204 -Metodo DELETE -Ruta "/snippets/$demoId"
-        if ($r.Status -eq 204) { Write-Host "Borrado el snippet de prueba." }
-        else { Write-Host "No se pudo borrar el snippet de prueba ($($r.Status)): borralo a mano desde la UI." }
-    }
     $client.Dispose()
 
     if ($resultados.Count -gt 0) {
@@ -220,9 +213,9 @@ finally {
         } | Format-Table -AutoSize | Out-String -Width 200 | Write-Host
 
         $total = $resultados.Count
-        $con4xx = @($resultados | Where-Object { $_.Status -ge 400 -or $_.Status -eq 0 }).Count
+        $fallidos = @($resultados | Where-Object { $_.Status -ge 400 -or $_.Status -eq 0 }).Count
         $raros = @($resultados | Where-Object { -not $_.Ok })
-        Write-Host ("Total: {0} pedidos, {1} con 4xx/5xx ({2:N0}%)." -f $total, $con4xx, (100 * $con4xx / $total))
+        Write-Host ("Total: {0} pedidos, {1} con error o sin respuesta ({2:N0}%)." -f $total, $fallidos, (100 * $fallidos / $total))
         if ($raros.Count -gt 0) { Write-Host "OJO: $($raros.Count) pedidos no devolvieron el status esperado (columna Recibido)." }
         Write-Host "En New Relic: APM > snippet-service-$Ambiente. Los datos tardan uno o dos minutos en aparecer."
     }

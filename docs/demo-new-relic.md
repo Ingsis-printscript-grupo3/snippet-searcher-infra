@@ -9,8 +9,8 @@ están en [`alertas.md`](alertas.md).
 Corro `.\generar-trafico.ps1` contra dev. Pide el token del usuario de prueba y manda 200 pedidos,
 uno cada ~0,5 segundos:
 
-- **160 normales**, repartidos entre listar (`GET /snippets`), ver uno (`GET /snippets/{id}`) y
-  formatear código válido (`POST /snippets/format`).
+- **160 normales**, repartidos entre listar (`GET /snippets`), ver uno (`GET /snippets/{id}`, el
+  primer snippet que ya tiene el usuario) y formatear código válido (`POST /snippets/format`).
 - **40 con error**, repartidos entre:
   - sin token → **401**;
   - formatear en un lenguaje que no existe (`cobol`) → **400**;
@@ -24,9 +24,10 @@ Al final imprime una tabla con cuántos pedidos de cada tipo salieron, qué stat
 tardaron, y el estado del job de reformateo (`DONE, 3 ok y 0 fallidos de 3`). Ese job terminado es
 la prueba, fuera de New Relic, de que el mensaje fue y volvió por Redis.
 
-**Qué deja:** nada. Crea un snippet `trafico-demo-<fecha>` para tener un id que pedir y lo borra al
-terminar, aunque se corte con Ctrl+C. Los 400 y 422 van a `/snippets/format`, que no guarda nada.
-Lo único que queda es la fila del job en la base, que la API no deja borrar.
+**Qué deja:** no crea ni borra snippets. El 404 usa un id al azar, y los 400 y 422 van a
+`/snippets/format`, que no guarda nada. El `PUT` de reglas sí deja rastro, con los mismos valores:
+la fila del job (la API no deja borrarla) y las reglas guardadas como propias del usuario aunque
+fueran las de por defecto.
 
 **Opciones:**
 
@@ -50,7 +51,9 @@ Lo único que queda es la fila del job en la base, que la API no deja borrar.
    Si PowerShell no deja correr scripts:
    `powershell -ExecutionPolicy Bypass -File .\generar-trafico.ps1`.
 3. **Esperar uno o dos minutos** y abrir New Relic → **APM & Services** → `snippet-service-dev`.
-   En **Summary** están los cuatro gráficos de abajo. Elegir **Last 30 minutes** arriba a la derecha.
+   En **Summary** están los primeros cuatro gráficos de abajo (throughput, tiempo de respuesta,
+   tasa de errores y Apdex); trazas y logs tienen pantallas propias. Elegir **Last 30 minutes**
+   arriba a la derecha.
 4. **Mostrar cada gráfico** con la tabla de la sección siguiente.
 5. **Trazas distribuidas y logs:** seguir el guion de ADR-015
    ([Guion de demo en dev](adr/015-traza-a-traves-de-redis.md#guion-de-demo-en-dev-después-del-deploy)),
@@ -67,8 +70,9 @@ del servicio**: no incluyen la red entre la máquina que corre el script y la VM
 
 ### Throughput
 
-**Ejemplo:** el script manda un pedido cada ~0,5 segundos. En el gráfico se ve una meseta de unos
-**100 a 120 pedidos por minuto** mientras corre, y vuelve a casi 0 cuando termina.
+**Ejemplo:** en la prueba contra dev el script mandó unos 2 pedidos por segundo (pausa de 200 ms
+más ~300 ms de respuesta). En el gráfico tendría que verse una meseta de **~120 pedidos por
+minuto** mientras corre, que vuelve a casi 0 cuando termina. Con otra latencia, otro número.
 
 **Qué es:** cuántos pedidos atendió el servicio por minuto (`rpm`, *requests per minute*). Cuenta
 todos, con error o sin error. Sirve para saber si el sistema está siendo usado y cuánto.
@@ -90,14 +94,16 @@ adivinar. Al lado, **Transactions** muestra los endpoints más lentos o más usa
 
 ### Error rate (tasa de errores)
 
-**Ejemplo:** con `-PorcentajeErrores 20` se esperaría ~20%. Con `-Alerta`, ~50%, muy por arriba
-de la línea del 10% de la alerta.
+**Ejemplo:** con el default (`-PorcentajeErrores 20`) se esperaría **~15%**, no 20%: uno de cada
+cuatro errores es un 404, que no suma (ver abajo). Con `-Alerta`, que no manda 404, ~50%, muy por
+arriba de la línea del 10% de la alerta. Las dos cuentas suponen que los 400, 401 y 422 sí cuentan.
 
 **Qué es:** qué porcentaje de los pedidos terminó en error. Es la señal de la alerta
 "Tasa de errores alta" (más de 10% durante 5 minutos).
 
-**No verificado:** qué status cuenta New Relic como error. Por defecto el agente de Java no cuenta
-el **404** (por eso `-Alerta` no los manda), y está por confirmar si cuenta los 400, 401 y 422.
+**No verificado:** qué status cuenta New Relic como error. No tenemos ninguna configuración propia
+de `error_collector`, así que vale el default del agente de Java, que hasta donde sabemos ignora el
+**404** (por eso `-Alerta` no los manda). Está por confirmar si cuenta los 400, 401 y 422.
 Se mira así, en **Query your data**:
 
 ```sql
@@ -119,15 +125,16 @@ Si los 4xx aparecen con `error = false`, no suman a la tasa y la alerta no salta
 respuesta. 1 es todos rápidos. Junta tiempo y errores en un solo número, pero por eso mismo no
 dice cuál de los dos es el problema: para eso están los otros gráficos.
 
-**Con el script:** como los errores cuentan como frustrados, con `-Alerta` el Apdex baja aunque
-todos los pedidos sean rápidos.
+**Con el script:** si los 4xx cuentan como error, cuentan también como frustrados, y con `-Alerta`
+el Apdex baja aunque todos los pedidos sean rápidos. Si no baja, es la misma señal de que los 4xx
+no cuentan.
 
 ### Trazas distribuidas
 
-**Ejemplo:** el `PUT /rules/formatting` del script. Su traza muestra el pedido HTTP en
-snippet-service y, colgando de él, el reparto del job por Redis, el formateo en
-printscript-service y la vuelta del resultado: todo un solo árbol aunque pasó por dos servicios y
-por Redis.
+**Ejemplo:** el `PUT /rules/formatting` del script. Si ADR-015 anda como se espera, su traza
+muestra el pedido HTTP en snippet-service y, colgando de él, el reparto del job por Redis, el
+formateo en printscript-service y la vuelta del resultado: todo un solo árbol aunque pasó por dos
+servicios y por Redis.
 
 **Qué es:** el recorrido completo de un pedido por todos los servicios que tocó, con cuánto tardó
 cada tramo. Se abre desde **Distributed tracing** o desde una transacción lenta. Cómo hacemos que
@@ -139,8 +146,8 @@ script es el job terminado.
 ### Logs
 
 **Ejemplo:** en **Logs**, buscar `"Reglas de FORMAT actualizadas"`. Aparece el log del `PUT` del
-script con su `jobId` y su `trace.id`. Con el `trace.id` se ven todos los logs del mismo pedido,
-también los de printscript-service.
+script con su `jobId` y su `trace.id`. Con el `trace.id` se ven todos los logs del mismo pedido;
+si ADR-015 anda, también los de printscript-service (no verificado, igual que la traza).
 
 **Qué es:** los mensajes que escribe el código (`log.info`, `log.warn`), que el agente manda a New
 Relic pegándoles el id de la traza. Así, desde una traza lenta o con error se llega al log de ese
