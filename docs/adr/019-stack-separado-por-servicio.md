@@ -1,7 +1,7 @@
 # ADR-019: El stack está separado en una base y un archivo por servicio
 
 - **Estado**: aceptada (2026-11-30), al mergear este ADR.
-- **Implementación**: hecha en `stack/` y en el CD de infra. Probada en un Swarm de prueba (ver "Verificación"); en dev se verifica con el deploy de este cambio.
+- **Implementación**: hecha en `stack/` y en el CD de infra. **Verificada en dev** el 2026-11-30 (ver "Verificación"). Falta el release a prod.
 - **Resuelve**: la corrección que la cátedra les hizo a otros grupos: "el docker stack debería estar modularizado y separado por servicio".
 - **Va junto con**: ADR-008 (Docker secrets), que se implementa en el mismo cambio: cada archivo declara los secretos de su servicio.
 - **Respeta**: ADR-018 (cada repo deploya solo su servicio con `docker service update`).
@@ -71,6 +71,8 @@ stack/
 
 ## Por qué no las otras
 
+- **`DOMAIN` desde un secret o una variable de environment de GitHub.** Hasta infra#27 salía del secret `VM_HOST`, que es para SSH y en dev es la IP: nginx no encontraba su certificado y CORS rechazaba al propio dominio (ADR-008, "Verificación"). Una variable de environment funcionaría, pero hay que cargarla a mano en cada ambiente y no queda en el repo. Armarlo desde la rama deja la convención versionada y revisable. El costo: el CD depende de que los dominios sigan el patrón `grupo3-snippet-<ambiente>.duckdns.org` y de que las ramas se llamen como los ambientes (`dev`, `prod`), que hoy es así.
+
 - **A. Un solo archivo.** Es lo que la cátedra marcó. Además, los anchors hacían que un cambio en `x-app-deploy` cambiara tres servicios a la vez sin que el diff lo dijera.
 - **C. Un stack por servicio.**
   - Cambian los nombres de los servicios (`<stack>_<servicio>`), así que hay que cambiar el CD de los cuatro repos (ADR-018).
@@ -112,7 +114,11 @@ stack/
 | `docker service update --image` de un servicio (lo que hace ADR-018) | El servicio conserva sus secrets |
 | `include`, `extends` y anchors entre archivos | Los tres fallan en `docker stack config` |
 
-**En dev:** pendiente, con el deploy de este cambio. Hay que mirar que `docker stack services snippet-searcher` muestre los 10 servicios en `1/1` y que la app ande.
+**En dev, el 2026-11-30:** el CD deployó los 8 archivos y dejó los 10 servicios en `1/1` (infra#26 y #27; el detalle, con el rollback de nginx que destapó, está en ADR-008, "Verificación"). La UI carga, y `/snippets` y `/users` responden 401 sin token.
+
+**CORS en dev**, después de infra#27: un preflight con `Origin: https://grupo3-snippet-dev.duckdns.org` da 200; con `http://localhost:5173` o con el dominio de prod, 403.
+
+**`DOMAIN` sale de la rama** desde infra#27: `grupo3-snippet-<rama>.duckdns.org` (por qué, en "Por qué no las otras").
 
 ## Para la defensa
 
