@@ -1,7 +1,7 @@
 # ADR-008: Los secretos del stack van como Docker secrets
 
 - **Estado**: aceptada (2026-11-29). **Enmendada el 2026-11-30** al implementarla: la license key de New Relic también pasa a ser un secret (antes era la excepción), y el nombre de cada secret lleva un hash del valor en vez de una versión a mano (`_v1`). Las dos enmiendas están explicadas en "Decisión" y en "Por qué no las otras".
-- **Implementación**: **hecha** (2026-11-30) en infra (`stack/`, `scripts/escribir-secrets.sh`, `scripts/revisar-stack.sh`, `newrelic/newrelic.yml`, CD y CI), y en `application.properties` de snippet-service (#33) y permission-service (#18), que se mergean antes que infra. Probada en un Swarm de prueba (ver "Verificación"); en dev se verifica con el deploy de este cambio.
+- **Implementación**: **hecha** (2026-11-30) en infra (`stack/`, `scripts/escribir-secrets.sh`, `scripts/revisar-stack.sh`, `newrelic/newrelic.yml`, CD y CI), y en `application.properties` de snippet-service (#33) y permission-service (#18). **Verificada en dev** el 2026-11-30 (ver "Verificación"). Falta el release a prod.
 - **Resuelve**: el manejo de secretos dentro de E2 en `auditoria/01-faltantes.md`, que había dejado pendiente ADR-003. Y la corrección que la cátedra les hizo a otros grupos: "no inyectar en el CI/CD las variables con `env:`; los secrets cargarlos en Docker".
 - **Depende de**:
   - ADR-007: un tenant de Auth0 por ambiente, con sus propias credenciales M2M.
@@ -166,7 +166,26 @@ y ver las contraseñas en texto plano. Lo mismo con `docker inspect` de un conte
 
 **En los servicios:** el test nuevo de cada uno arma un directorio con los archivos (`DB_PASSWORD`, `AUTH0_M2M_CLIENT_SECRET`, con y sin salto de línea al final) y comprueba que los placeholders del `application.properties` real los toman, sin el salto de línea. La ruta `/run/secrets/` en sí la cubre la prueba de punta a punta de arriba, no esos tests.
 
-**En dev:** pendiente, con el deploy de este cambio.
+**Ensayo de la migración** (mismo Swarm de prueba): primero el `docker-stack.yml` viejo con contraseñas en variables y una fila de prueba en la base; después las imágenes con `configtree` (como sus CD); al final los archivos nuevos con `--detach=false` y `revisar-stack.sh`. El deploy tardó 264 s, salió sin rollbacks, la fila seguía en la base y Redis y nginx no se reiniciaron.
+
+**En dev, el 2026-11-30:**
+1. Se mergearon snippet-service#33 y permission-service#18. Sus CD deployaron las imágenes con `configtree` (todavía con las variables puestas, que ganan).
+2. Se mergeó infra#26. Su CD terminó **en rojo, y estuvo bien**: `revisar-stack.sh` encontró a `snippet-searcher_proxy` en `rollback_completed`. Todos los demás servicios, incluidos los que pasaban a Docker secrets, quedaron en `completed`.
+   - La causa no era de este cambio, pero este cambio la hizo visible. El CD tomaba `DOMAIN` del secret `VM_HOST`, y en dev `VM_HOST` es la IP: nginx buscaba el certificado en `/etc/letsencrypt/live/<IP>/` y no arrancaba. Pasaba en cada deploy de infra desde el 27/11, sin que nadie lo viera, porque el CD no miraba los rollbacks.
+   - El CORS nuevo (`https://${DOMAIN}`) también tomó la IP, así que snippet-service rechazaba al propio dominio de dev: un preflight con el origen de dev daba 403, y la UI no podía escribir. Con `Origin: https://<IP>` daba 200, lo que confirmó que `VM_HOST` es la IP.
+3. infra#27 arma `DOMAIN` desde la rama (`grupo3-snippet-<rama>.duckdns.org`). Su CD quedó en verde.
+
+Lo que muestra el resumen del último CD, para todos los servicios: `1/1`, ninguna variable con nombre de secreto, y por ejemplo:
+
+| Servicio | Docker secrets | Variables (solo nombres) |
+|---|---|---|
+| permission-service | `auth0_m2m_client_secret_<hash>` → `AUTH0_M2M_CLIENT_SECRET`, `newrelic_config_<hash>` → `/app/newrelic/newrelic.yml`, `permission_db_password_<hash>` → `DB_PASSWORD` | `AUTH0_AUDIENCE AUTH0_DOMAIN AUTH0_M2M_CLIENT_ID DB_URL DB_USER NEW_RELIC_APP_NAME` |
+| printscript-service | `newrelic_config_<hash>` → `/app/newrelic/newrelic.yml` | `NEW_RELIC_APP_NAME REDIS_HOST REDIS_PORT` |
+| snippet-db | `snippet_db_password_<hash>` → `db_password` | `POSTGRES_DB POSTGRES_PASSWORD_FILE POSTGRES_USER` |
+
+Desde afuera: `/health` 200, la UI 200, `/snippets` y `/users` 401 sin token (los dos servicios arrancaron, así que conectaron a su base con la contraseña del archivo).
+
+**Falta verificar** (necesita login o la VM): compartir un snippet (usa el secret M2M; si estuviera mal, daría 503 con todo sano) y que New Relic reciba datos de las cuatro apps `*-dev` después del deploy.
 
 ## Para la defensa
 
