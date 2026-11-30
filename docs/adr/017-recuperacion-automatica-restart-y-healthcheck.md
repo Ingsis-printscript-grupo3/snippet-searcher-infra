@@ -1,7 +1,7 @@
 # ADR-017: Recuperación automática: política de restart y qué mide el healthcheck
 
 - **Estado**: aceptada (2026-11-29).
-- **Implementación**: **hecha y verificada** el 2026-11-29. `restart_policy: condition: any` en todos los servicios del stack (los anchors `x-app-deploy` y `x-db-deploy`, y los bloques propios del proxy, la UI y asset-service), HEALTHCHECK contra `/actuator/health/liveness` con `start-period` de 120s, `management.endpoint.health.probes.enabled=true` en los tres servicios y `/actuator/health/**` abierto en el `SecurityConfig` de permission-service y de snippet-service.
+- **Implementación**: **hecha y verificada** el 2026-11-29 en lo que toca a Swarm (puntos 1 y 2 de la decisión). El punto 3, mirar el health completo desde afuera, no está: depende del prefijo `/api` de ADR-004. Lo hecho: `restart_policy: condition: any` en todos los servicios del stack (los anchors `x-app-deploy` y `x-db-deploy`, y los bloques propios del proxy, la UI y asset-service), HEALTHCHECK contra `/actuator/health/liveness` con `start-period` de 120s, `management.endpoint.health.probes.enabled=true` en los tres servicios y `/actuator/health/**` abierto en el `SecurityConfig` de permission-service y de snippet-service.
 - **Resuelve**: la prueba "tirar un container: ¿se levanta solo?". Corrige N15 de `auditoria/01-faltantes.md`, que daba los healthchecks por buenos sin mirar qué miden.
 - **Depende de**: nada. Se complementa con ADR-016. La idea era que ADR-016 mirara el health completo desde afuera, pero eso depende del prefijo `/api` de ADR-004, que no está: hoy el monitor externo pide `/health` del proxy, que contesta `proxy ok` sin preguntarle a los servicios.
 - **Detalle de la auditoría**: `auditoria/03-decisiones-observabilidad.md`.
@@ -94,7 +94,7 @@ Si el profesor hace `docker stop` de `snippet-db`, la base puede quedar abajo.
 
 **Costos aceptados**
 
-- **Un deploy que arranca pero no llega a Redis ya no hace rollback.** Lo ve la alerta (ADR-016) y se vuelve atrás a mano (ADR-006).
+- **Un deploy que arranca pero no llega a Redis ya no hace rollback.** Hoy no hay una alerta específica para eso: puede saltar la de tasa de errores (ADR-016) si fallan los pedidos que usan Redis. Se vuelve atrás a mano (ADR-006).
 - **Con `any`, un servicio roto se reinicia cada 5 s para siempre.** Se ve en `docker service ps` y en la condición "dejó de reportar". Es lo mismo que hoy con un error que sale con código distinto de 0.
 - **Rolling update con `start-first`**: durante un deploy conviven dos contenedores de 768M del mismo servicio. Ya pasa hoy, no cambia. Entra en el chequeo de memoria del checklist de `01-faltantes.md`.
 
