@@ -1,7 +1,7 @@
 # ADR-018: Cada repo deploya solo su servicio, en dev y en prod, con la imagen fijada por digest
 
 - **Estado**: aceptada (2026-11-30), al mergear este ADR. **Reemplaza la decisión de ADR-005** (solo infra deploya), que se aceptó el 2026-11-29 y nunca se implementó. De ADR-005 sigue valiendo casi todo el análisis; lo que cambia es quién deploya.
-- **Implementación**: en el job `deploy` del CD de snippet-service, permission-service, printscript-service y printscript-ui. Falta que el equipo cree el environment `prod` con sus secrets (ver "Qué tiene que hacer el equipo") y verificar en las VMs.
+- **Implementación**: hecha en el job `deploy` del CD de snippet-service, permission-service, printscript-service y printscript-ui, y **verificada en dev** el 2026-11-30 (ver "Verificación"). Falta el primer deploy a prod y proteger la rama `prod` en dos repos.
 - **Resuelve**: la pregunta que la cátedra les hizo a otros grupos: "si se actualiza un solo servicio, ¿se deploya solo ese a la VM y no todos?".
 - **Afecta a ADR-006** (promover la misma imagen en vez de reconstruirla), que sigue postergado: un merge a `prod` todavía construye su propia imagen. Cuando se implemente, el último paso de la promoción ya no es "avisarle a infra" sino este mismo `docker service update`, con `:prod@<digest de la imagen promovida>`.
 
@@ -54,7 +54,7 @@ Pasaba en el primer deploy de infra después de cada deploy de un servicio. No s
 - Merge a `dev` → VM de dev. Merge a `prod` → VM de prod.
 - El job `deploy` corre `docker service update --image <imagen>:<rama>@<digest> snippet-searcher_<servicio>` por SSH. El `<digest>` es el de la build de ese mismo run (`outputs.digest` de `docker/build-push-action`).
 - **Después del update, el job mira qué imagen quedó.** Si no es la nueva (hubo rollback), falla con el estado del update y no escribe el resumen.
-- **Los secrets de prod viven en un environment `prod` de cada repo**, que solo acepta la rama `prod`. El job usa `environment: ${{ github.ref_name }}`. Dev sigue con los secrets de siempre (`VM_DEV_HOST`, `VM_USER`, `VM_SSH_KEY`, de la organización); prod usa `VM_PROD_HOST`, `VM_PROD_USER` y `VM_PROD_SSH_KEY`. Si falta alguno, el job falla diciendo cuál, y no se conecta a la otra VM.
+- **El job usa `environment: ${{ github.ref_name }}`**, para que los secrets de prod puedan vivir en un environment `prod` que solo acepte la rama `prod`. Dev sigue con los secrets de siempre (`VM_DEV_HOST`, `VM_USER`, `VM_SSH_KEY`, de la organización); prod usa `VM_PROD_HOST`, `VM_PROD_USER` y `VM_PROD_SSH_KEY`. Hoy los de prod están en la organización (ver "Cómo quedó configurado"). Si falta alguno, el job falla diciendo cuál, y no se conecta a la otra VM.
 - El job `deploy` corre con `permissions: {}`: no necesita el token de GitHub.
 - `concurrency` por rama, igual que ya tenían los servicios. Ahora también la UI.
 
@@ -69,7 +69,7 @@ Pasaba en el primer deploy de infra después de cada deploy de un servicio. No s
 
 - **Se deploya solo lo que cambió, y se ve en el comando:** `docker service update` de un servicio.
 - **Prod se actualiza en el mismo merge**, sin esperar a que alguien toque infra.
-- **No hace falta crear ni cuidar un token o una GitHub App, ni cambiar el CD de infra.** El equipo tiene que crear el environment `prod` con tres secrets en cada repo, y proteger la rama `prod` donde no lo está.
+- **No hace falta crear ni cuidar un token o una GitHub App, ni cambiar el CD de infra.** El equipo solo tuvo que cargar tres secrets de prod y dar acceso a la UI.
 - **Arregla dos problemas que había:** el reinicio de todo que causaba el `:<sha>`, y el deploy fallido que quedaba en verde.
 
 ## Por qué no las otras
@@ -81,14 +81,14 @@ Pasaba en el primer deploy de infra después de cada deploy de un servicio. No s
 - **Seguir deployando `:<sha>`.** Es lo que estaba: el primer deploy de infra después de cada deploy de un servicio lo reinicia (tabla de arriba).
 - **Deployar `:<rama>` sin digest** (`docker service update --image snippet-service:dev`). El daemon lo resuelve al mismo texto, así que tampoco reinicia nada. Pero si otro push movió el tag en el medio, deploya esa otra imagen. Con el digest se deploya exactamente la que construyó este run.
 - **Cambiar infra a `resolve_image: changed`.** Con eso infra deja la imagen que tenga cada servicio mientras el stack no cambie el texto. Pero un deploy de infra deja de bajar imágenes nuevas, como la de asset-service (`:latest` de la cátedra). Y si el CD de un servicio falló, infra ya no lo arregla.
-- **Secrets de prod en la organización o en el repo, sin environment.** Es lo mismo de trabajo (3 secrets por repo), pero cualquier workflow de cualquier rama de esos repos podría leer la llave de prod. El environment con regla de rama la limita a la rama `prod`.
+- **Secrets de prod en la organización o en el repo, sin environment.** Es lo que quedó hoy, y funciona. Pero cualquier workflow de cualquier rama de esos repos puede leer la llave de prod; un environment con regla de rama la limita a la rama `prod`. Por eso el job ya usa `environment:`: pasar a esa protección es mover los secrets, sin tocar el workflow. Mientras la llave de prod sea la misma que la de dev, no cambia nada.
 - **Un environment con secrets también para dev.** No agrega protección: la llave de dev ya está en secrets de la organización. Dev queda como estaba. (El job igual dice `environment: dev`, porque el nombre sale de la rama; el primer run crea ese environment vacío, y no cambia nada.)
 
 ## Consecuencias
 
 **Costos aceptados**
 
-- **La llave SSH de dev ya estaba en los 3 repos de servicios** (secret de la organización), además de infra. Ahora la UI también la necesita. La de prod queda en el environment `prod` de cada repo. Eso protege **solo si** se cumplen las cuatro condiciones de "Qué tiene que hacer el equipo".
+- **La llave SSH de las VMs está al alcance de los 4 repos**, no solo de infra. Es la misma en dev y en prod, y los secrets de prod están en la organización, así que hoy cualquier workflow de esos repos puede entrar a las dos VMs. Separar la llave de prod y pasarla a un environment lo limitaría a la rama `prod` (ver "Pendiente").
 - **Dos formas de deployar:** cada repo su servicio, e infra el stack. No se pisan mientras el digest deployado siga siendo el que tiene el tag: los dos dejan el mismo texto, `:<rama>@<digest>`.
 - **Si un deploy falla y hace rollback**, el job queda en rojo, pero el tag `:<rama>` ya apunta a la imagen nueva. El próximo deploy de infra la vuelve a intentar.
 - **Si faltan los secrets de un ambiente**, la imagen igual se publica (el job `publish` no ve los secrets del environment) y `deploy` falla. Es lo que pasaba antes en prod, ahora en rojo.
@@ -99,31 +99,40 @@ Pasaba en el primer deploy de infra después de cada deploy de un servicio. No s
 - **El deploy no manda credenciales de ghcr** (`docker service update` sin `--with-registry-auth`). No hacen falta: los paquetes de los 3 servicios y de la UI son públicos (verificado el 2026-11-30 con la API de GitHub). Si alguno pasa a privado, la VM necesita un `docker login ghcr.io` con un token de solo lectura.
 - **El host key de la VM no se verifica** (`StrictHostKeyChecking=no`). Hay una propuesta aparte que pide un secret más por VM.
 
-**Qué tiene que hacer el equipo**
+**Cómo quedó configurado** (2026-11-30)
 
-En cada uno de los 4 repos (snippet-service, permission-service, printscript-service, printscript-ui), en *Settings → Environments* (alcanza con ser admin del repo):
+- **Secrets de dev:** `VM_DEV_HOST`, `VM_USER` y `VM_SSH_KEY`, de la organización, ahora también con acceso para printscript-ui.
+- **Secrets de prod:** `VM_PROD_HOST`, `VM_PROD_USER` y `VM_PROD_SSH_KEY` se cargaron **en la organización**, con acceso a los 4 repos, y no en un environment `prod`. El deploy a prod funciona igual: el job dice `environment: prod`, el primer run crea ese environment vacío y los secrets de la organización se siguen viendo desde ahí. Lo que no hay es la restricción de rama: cualquier workflow de esos 4 repos puede leerlos.
+- **Hoy eso no expone nada nuevo**, porque la llave de prod es la misma que la de dev (lo confirmó el equipo), y la de dev ya la podía leer cualquier rama de los repos de servicios.
 
-1. **Crear el environment `prod` a mano, antes de cargar nada.** En *Deployment branches and tags*, elegir *Selected branches and tags* y agregar solo `prod`. Si no existe, el primer run a `prod` lo crea solo, pero **sin** esa regla.
-2. **Cargar en ese environment** `VM_PROD_HOST`, `VM_PROD_USER` y `VM_PROD_SSH_KEY`, con los valores de `VM_HOST`, `VM_USER` y `VM_SSH_KEY` del environment `prod` de infra. **Solo ahí:** si también existen en la organización o en el repo, cualquier rama los puede leer.
-3. **La llave de prod tiene que ser distinta de la de dev.** Si la VM de prod acepta la misma llave que `VM_SSH_KEY` de la organización, el environment no protege nada: esa llave la puede leer cualquier rama, y el host de prod es público. **Hoy es la misma** (lo confirmó el equipo el 2026-11-30). Mientras siga así, el environment no protege la VM de prod: cualquier workflow de los repos de servicios puede leer `VM_SSH_KEY` de la organización y con esa llave también entra a prod. Para que proteja hay que generar una llave nueva para prod, agregar su parte pública en el `~/.ssh/authorized_keys` de la VM de prod, sacar de ahí la de dev, y cargar la privada en `VM_PROD_SSH_KEY` (y en el environment `prod` de infra).
-4. **La rama `prod` tiene que estar protegida.** El environment acepta cualquier run de la rama `prod`, así que si se puede pushear directo a `prod`, cualquiera con permiso de escritura deploya en prod. Hoy (2026-11-30):
-   - snippet-service y permission-service exigen PR con 1 aprobación y el check `check` para mergear a `prod`, pero los admins se lo pueden saltear.
+**Pendiente**
+
+1. **Proteger la rama `prod` en printscript-service y printscript-ui.** El deploy a prod corre en cada push a `prod`, así que quien pueda pushear directo a `prod` deploya. Hoy:
+   - snippet-service y permission-service exigen PR con 1 aprobación y el check `check` para mergear a `prod`.
    - printscript-service solo prohíbe borrar la rama y el force-push: se puede pushear directo.
    - printscript-ui no tiene ninguna regla.
 
-   Hay que exigir PR y el check de CI en `prod` de printscript-service y printscript-ui, y no dejar que los admins se los salteen en ninguno de los cuatro.
+   Hay que exigir PR y el check de CI en `prod` de esos dos (en *Settings → Rules → Rulesets*), con la *Bypass list* vacía para que tampoco los admins se lo salteen.
+2. **Opcional: separar la llave de prod**, si se quiere que solo la rama `prod` pueda entrar a la VM de prod:
+   1. Generar una llave nueva, agregar su parte pública en `~/.ssh/authorized_keys` de la VM de prod y sacar de ahí la de dev.
+   2. Crear a mano el environment `prod` en cada repo, con *Deployment branches* = solo `prod` (si lo creó un run, agregarle esa regla).
+   3. Cargar ahí `VM_PROD_HOST`, `VM_PROD_USER` y `VM_PROD_SSH_KEY` con la llave nueva, y **borrar** los de la organización. Actualizar también `VM_SSH_KEY` del environment `prod` de infra.
+3. Recomendado también en `dev`: exigir el check de CI en printscript-service y printscript-ui.
 
-Además, para la UI (antes de mergear su PR, o su primer deploy falla): printscript-ui hoy no ve ningún secret de la organización. Un admin de la organización le da acceso a `VM_DEV_HOST`, `VM_USER` y `VM_SSH_KEY`, o se cargan esos tres en el repo (o en su environment `dev`, que el primer run crea solo) con los valores del environment `dev` de infra.
+**Verificación**
 
-Recomendado también en `dev`: exigir el check de CI en printscript-service y printscript-ui, que hoy no lo exigen.
-
-**Qué hay que verificar en la VM** (no se puede ver desde GitHub)
-
-- Después del primer deploy de un servicio con este cambio, la imagen tiene la forma `:<rama>@sha256:...`:
-  `docker service inspect snippet-searcher_snippet-service --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}'`
-- Correr el CD de infra (o re-correr el último) y comprobar que la cantidad de tareas no cambió:
-  `docker service ps -q snippet-searcher_snippet-service | wc -l`, antes y después. Ídem con los otros servicios y `snippet-searcher_ui`.
-- Que la VM de prod acepte `VM_PROD_USER` y `VM_PROD_SSH_KEY`. El primer merge a `prod` lo muestra.
+- **En dev, hecha el 2026-11-30.**
+  - Se mergearon los tres servicios y la UI. En cada deploy, el job comprobó que el servicio quedó con `:dev@sha256:…` (si no, falla), y Swarm dio cada servicio por convergido.
+  - Después se mergeó infra, y su `docker stack deploy` corrió a las 05:12:46 UTC. En la VM de dev, los contenedores que siguen corriendo son los que crearon los deploys de los servicios, a las 05:05:16 UTC:
+    ```
+    for s in snippet-service permission-service printscript-service; do echo "$s: $(docker inspect --format '{{.CreatedAt}}' $(docker service ps -q --filter desired-state=running snippet-searcher_$s))"; done
+    snippet-service: 2026-11-30 05:05:16 UTC
+    permission-service: 2026-11-30 05:05:16 UTC
+    printscript-service: 2026-11-30 05:05:16 UTC
+    ```
+    O sea, el deploy de infra no reinició ninguno.
+  - La página de dev sirve el bundle que sale del Dockerfile nuevo de la UI.
+- **En prod, pendiente:** el primer merge a `prod` de cada repo muestra si la VM de prod acepta `VM_PROD_USER` y `VM_PROD_SSH_KEY`, y si el deploy queda en verde.
 
 ## Para la defensa
 
@@ -132,9 +141,9 @@ Recomendado también en `dev`: exigir el check de CI en printscript-service y pr
   2. Entra por SSH a la VM de prod y corre `docker service update --image snippet-service:prod@sha256:<digest> snippet-searcher_snippet-service`.
   3. Swarm levanta el contenedor nuevo, espera al healthcheck y baja el viejo. permission-service, printscript-service, la UI, las bases y nginx no se tocan.
   4. El job confirma que quedó la imagen nueva. Se puede mostrar con `docker service ps`: solo snippet-service tiene una tarea nueva.
-- **"¿Y cuando se deploya infra, no reinicia todo?"** No. Infra corre `docker stack deploy`, y Swarm reinicia un servicio solo si cambió su definición. Cada servicio quedó con `:prod@sha256:<digest>`, que es justo lo que infra resuelve para `:prod`, así que no ve cambios. Antes, con `:<sha>`, sí los reiniciaba. Lo probamos en un Swarm de prueba (tabla de arriba).
+- **"¿Y cuando se deploya infra, no reinicia todo?"** No. Infra corre `docker stack deploy`, y Swarm reinicia un servicio solo si cambió su definición. Cada servicio quedó con `:prod@sha256:<digest>`, que es justo lo que infra resuelve para `:prod`, así que no ve cambios. Antes, con `:<sha>`, sí los reiniciaba. Lo probamos en un Swarm de prueba (tabla de arriba) y en la VM de dev: los servicios se deployaron a las 05:05 UTC, infra corrió a las 05:12, y los contenedores que corren siguen siendo los de las 05:05.
 - **"¿Cómo se enteran si el deploy hizo rollback?"** `docker service update` no lo avisa: sale con 0. Por eso el job pregunta después qué imagen quedó, y si no es la nueva falla en rojo.
-- **"¿Quién puede deployar a prod?"** Un run de la rama `prod`: los secrets de la VM de prod están en un environment que no acepta otras ramas. Y a `prod` se llega por un PR aprobado con el CI en verde, en los repos donde la rama está protegida (ver la condición 4 de "Qué tiene que hacer el equipo"; hoy printscript-service y printscript-ui no lo están).
+- **"¿Quién puede deployar a prod?"** El deploy automático corre solo en la rama `prod`, y a `prod` se llega por un PR aprobado con el CI en verde en los repos donde la rama está protegida (hoy snippet-service y permission-service). La llave, en cambio, hoy la puede leer cualquier workflow de los 4 repos: es la misma que la de dev. Separarla está en "Pendiente".
 - **"¿Por qué el digest y no el sha?"** El digest identifica la imagen exacta. El sha está en el tag `:<sha>` de ghcr, que apunta al mismo digest, y en el resumen del job.
-- **"¿Por qué no deploya todo infra, que es lo que decía ADR-005?"** Porque había que crear y cuidar un token o una App en cada repo, y cambiar el CD de infra en los dos ambientes. Así el deploy por servicio anda en los dos ambientes sin nada de eso. El costo es que la llave de la VM está en varios repos y no en uno solo. La de prod la puede leer solo un run de la rama `prod`, y eso vale lo que valga la protección de esa rama.
+- **"¿Por qué no deploya todo infra, que es lo que decía ADR-005?"** Porque había que crear y cuidar un token o una App en cada repo, y cambiar el CD de infra en los dos ambientes. Así el deploy por servicio anda en los dos ambientes sin nada de eso. El costo es que la llave de la VM está en varios repos y no en uno solo. Hoy, además, la de prod es la misma que la de dev; separarla está en "Pendiente".
 - **"¿Lo que corre en prod es lo que probaron en dev?"** Todavía no: es otra build del mismo código. Es ADR-006, postergado.
