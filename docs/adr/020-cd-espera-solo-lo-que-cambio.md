@@ -1,7 +1,7 @@
 # ADR-020: El CD de infra espera solo a los servicios que cambiaron
 
 - **Estado**: aceptada (2026-11-30), al mergear este ADR.
-- **Implementación**: hecha en `.github/workflows/cd.yml` y `scripts/esperar-updates.sh`. **Probada en un Swarm de prueba** (ver "Verificación"). **Falta verificarla en dev**: el primer deploy después del merge.
+- **Implementación**: hecha en `.github/workflows/cd.yml` y `scripts/esperar-updates.sh`. **Probada en un Swarm de prueba** y **verificada en dev** el 2026-11-30 con un deploy que no cambió nada: 55 s en vez de 9 min 28 s, sin reiniciar ningún servicio (ver "Verificación"). Falta ver en dev un deploy que sí cambie un servicio, y el release a prod.
 - **Resuelve**: el costo que ADR-019 había aceptado: "cada deploy de infra tarda unos 10 minutos, aunque no cambie nada".
 - **Respeta**: ADR-017 (el `monitor: 150s` y el rollback no se tocan), ADR-018 (el CD de cada servicio sigue igual) y ADR-008 (el control de rollbacks de `revisar-stack.sh` sigue igual).
 
@@ -151,10 +151,19 @@ Los mensajes de la tabla son los de la versión final del script: la segunda ron
 
 Con eso quedan probados el paso de argumentos por SSH y el `sh` de Ubuntu. No se probó un deploy real: eso lo da el primer merge.
 
-**En dev, pendiente.** El primer merge después de este ADR tiene que mostrar:
+**En dev, con el merge de este ADR (2026-11-30, run 46449405458).** El merge no tocó el stack. El job completo tardó 55 s, contra 9 min 28 s del run 46433942199 (infra#25), que tampoco lo tocaba:
 
-- En "Esperar a los servicios que cambiaron", la lista de los que cambiaron, lo que tardó cada uno, y "Todo el stack con sus replicas, sin reinicios en 30 s".
-- Si el merge no toca el stack, el paso "Deploy stack" en segundos, la espera en unos 35 s, y las tareas de antes todavía corriendo:
+| Paso | Antes (infra#25) | Ahora |
+|---|---|---|
+| Deploy stack | 9 min 10 s | 12 s |
+| Esperar a los servicios que cambiaron | (no existía) | 31 s: "Cambiaron en este deploy: ninguno" y "Todo el stack con sus replicas, sin reinicios en 30 s" |
+| Job completo | 9 min 28 s | 55 s |
+
+- **No reinició nada:** las tareas que corren en la VM de dev se crearon antes del deploy (snippet-service a las 13:08 UTC, permission-service a las 14:37, printscript-service a las 07:30, la UI a las 07:21 y el proxy a las 07:50), aunque cada servicio recibió su definición a las 15:21–15:22.
+- **La tabla de `revisar-stack.sh`** muestra los 10 servicios en `1/1`, y la columna "Último update" vacía.
+- **Falta en dev:** un deploy de infra que sí cambie un servicio. Ese caso está probado solo en el Swarm de prueba. Va a ser el release que lleve a prod la validación de origen de ADR-004, que cambia la definición de permission-service.
+
+El comando para mirar qué tareas siguen siendo las de antes:
 
 ```
 for s in snippet-service permission-service printscript-service ui proxy; do echo "$s: $(docker inspect --format '{{.CreatedAt}}' $(docker service ps -q --filter desired-state=running snippet-searcher_$s))"; done
@@ -168,4 +177,4 @@ for s in snippet-service permission-service printscript-service ui proxy; do ech
 - **"¿Por qué no esperan a cualquier servicio que esté en `updating`, sin foto?"** Andaría casi siempre, pero un servicio cuyo update Swarm todavía no empezó se ve igual que uno que no cambió. La foto no depende de tiempos, y deja en el log qué cambió.
 - **"¿Por qué no bajaron el `monitor`?"** Porque igual espera a todos en fila: 9 minutos pasarían a 3, no a segundos. Y el `monitor` es parte de cómo funciona el rollback (ADR-017). Si se puede bajar o no está pendiente de probar.
 - **"¿Por qué no saltean el deploy si no cambió `stack/`?"** Porque el deploy de infra también baja imágenes nuevas, crea los secrets que cambiaron en GitHub y arregla un servicio cuyo CD falló. Ahora corre siempre y, si no hay nada que hacer, tarda unos 35 s.
-- **"¿Cómo lo probaron?"** En un Swarm de prueba: sin cambios, verde en 33 s y ninguna tarea nueva; con un cambio, espera hasta `completed`; con una imagen rota, espera el rollback y el job queda en rojo; con un servicio caído o en bucle, rojo. En dev se confirma con el primer deploy.
+- **"¿Cómo lo probaron?"** En un Swarm de prueba: sin cambios, verde en 33 s y ninguna tarea nueva; con un cambio, espera hasta `completed`; con una imagen rota, espera el rollback y el job queda en rojo; con un servicio caído o en bucle, rojo. En dev, el primer deploy después del merge tardó 55 s en vez de 9 min 28 s y no reinició nada.

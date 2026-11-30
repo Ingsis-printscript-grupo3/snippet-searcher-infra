@@ -1,7 +1,7 @@
 # ADR-008: Los secretos del stack van como Docker secrets
 
 - **Estado**: aceptada (2026-11-29). **Enmendada el 2026-11-30** al implementarla: la license key de New Relic también pasa a ser un secret (antes era la excepción), y el nombre de cada secret lleva un hash del valor en vez de una versión a mano (`_v1`). Las dos enmiendas están explicadas en "Decisión" y en "Por qué no las otras".
-- **Implementación**: **hecha** (2026-11-30) en infra (`stack/`, `scripts/escribir-secrets.sh`, `scripts/revisar-stack.sh`, `newrelic/newrelic.yml`, CD y CI), y en `application.properties` de snippet-service (#33) y permission-service (#18). **Verificada en dev** el 2026-11-30, salvo el secret M2M y New Relic, que necesitan login (ver "Verificación"). Falta el release a prod.
+- **Implementación**: **hecha** (2026-11-30) en infra (`stack/`, `scripts/escribir-secrets.sh`, `scripts/revisar-stack.sh`, `newrelic/newrelic.yml`, CD y CI), y en `application.properties` de snippet-service (#33) y permission-service (#18). **Verificada en dev** el 2026-11-30, salvo el secret M2M y New Relic, que necesitan login (ver "Verificación"). **En prod desde el 2026-11-30** (infra#30, 13:50 UTC): el CD salió en verde, y la tabla de `revisar-stack.sh` muestra los 10 servicios en `1/1`, cada secreto como archivo y ninguno en el environment. En prod tampoco se probó todavía el secret M2M (compartir un snippet) ni New Relic.
 - **Resuelve**: el manejo de secretos dentro de E2 en `auditoria/01-faltantes.md`, que había dejado pendiente ADR-003. Y la corrección que la cátedra les hizo a otros grupos: "no inyectar en el CI/CD las variables con `env:`; los secrets cargarlos en Docker".
 - **Depende de**:
   - ADR-007: un tenant de Auth0 por ambiente, con sus propias credenciales M2M.
