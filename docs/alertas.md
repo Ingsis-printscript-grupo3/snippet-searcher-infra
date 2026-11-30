@@ -145,6 +145,10 @@ porcentaje alto. Un 10% sostenido cinco minutos es algo que está realmente mal.
 Es la única de las cinco que avisa de un sistema que **está arriba pero responde mal**. Las otras
 cuatro detectan ausencias; esta detecta fallas.
 
+**Cómo probarla:** `scripts/generar-trafico.ps1 -Alerta` manda 8 minutos de pedidos con 50% de
+errores (401, 400 y 422) contra snippet-service. Qué mirar mientras corre está en
+[`demo-new-relic.md`](demo-new-relic.md). Todavía no se corrió para confirmar que dispara.
+
 ## Lo que se probó, y cuánto tardó
 
 | Prueba | Resultado |
