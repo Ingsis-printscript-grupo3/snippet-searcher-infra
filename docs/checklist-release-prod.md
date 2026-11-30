@@ -86,7 +86,7 @@ Ejemplo concreto: el `:prod` de snippet-service es de octubre. No tiene Auth0, n
   - permission-service pide 1 aprobación y el check `check` en verde.
   - snippet-service pide PR y checks.
   - Mergear con **"Create a merge commit"**, no squash ni rebase. Con squash, `prod` queda con un commit que `dev` no tiene, y en el próximo release aparecen conflictos.
-- Esto es seguro de hacer primero y **no depende de la VM**: en `prod`, el CD de los servicios **solo publica** la imagen, no toca la VM. Se puede hacer hoy, mientras se arreglan los pasos 1 y 2.
+- Esto es seguro de hacer primero y **no depende de la VM**: en `prod`, el CD de los servicios **solo publica** la imagen, no toca la VM (así era en este release; desde ADR-018, un merge a `prod` deploya ese servicio). Se puede hacer hoy, mientras se arreglan los pasos 1 y 2.
 
 **Cómo se verifica:** en cada repo, el CD de `prod` termina en verde y el tag `:prod` de ghcr cambia de fecha. Por ejemplo, para snippet-service:
 ```
@@ -146,7 +146,7 @@ Además:
 
 - **El `:?` del stack corta el deploy entero.** Si una variable llega vacía (por ejemplo, un secret mal escrito o borrado), `docker stack deploy` falla con `falta <VAR>` y **no se actualiza ningún servicio**. Si el CD de infra falla, el log dice cuál falta.
 - **Promover imágenes viejas.** Si infra #2 entra antes del paso 3, prod corre el código de octubre con la infra de noviembre. Se arregla haciendo el paso 3 y volviendo a correr el CD de infra (ver el siguiente punto).
-- **Los releases de servicios no se deployan solos en prod.** En `prod`, el CD de un servicio solo publica `:prod`, y el de infra no tiene botón manual. Después de cada release de un servicio hay que volver a correr el último CD de infra en `prod`, desde la pestaña Actions ("Re-run all jobs") o con `gh run rerun <id>`. El deploy vuelve a pedirle a ghcr el `:prod`, así que baja la imagen nueva. En dev esto no pasa porque cada servicio se deploya solo.
+- **Con ADR-018, los releases de servicios se deployan solos en prod**, en el mismo merge, si el repo tiene el environment `prod` con `VM_PROD_HOST`, `VM_PROD_USER` y `VM_PROD_SSH_KEY`. Si falta alguno, el job `deploy` falla diciendo cuál: hay que cargarlo y re-correr ese job, o re-correr el último CD de infra en `prod` ("Re-run all jobs" o `gh run rerun <id>`), que vuelve a pedirle a ghcr el `:prod`. Si el release necesita algo nuevo del stack (una variable, una ruta de nginx), infra va primero a `prod`.
 - **Imágenes reconstruidas, no promovidas.** El merge a `prod` vuelve a construir la imagen en vez de reusar la probada en dev (ADR-006, postergado). Es el mismo código, pero no son exactamente los mismos bytes.
 - **Volúmenes viejos con otras credenciales** (paso 2.4): Postgres no cambia la contraseña de un volumen existente.
 - **Memoria de la VM.** Los límites suman unos 4 GB: 3 servicios × 768M + asset-service 512M + 2 Postgres, Redis y Azurite a 256M cada uno + nginx 128M. Durante un rolling update `start-first` hay dos copias de un servicio a la vez (+768M). Si la VM de prod es más chica que la de dev, algo va a quedar reiniciándose.

@@ -3,7 +3,7 @@
 - **Estado**: aceptada (2026-11-29)
 - **Implementación**: postergada. Un merge a `prod` reconstruye la imagen en vez de promover la que ya se probó en dev.
 - **Resuelve**: la parte "promoción de dev a prod" de E2 en `auditoria/01-faltantes.md` (N05 b y c).
-- **Depende de**: ADR-005, que establece que solo infra deploya y que el `TAG` del stack es el nombre de la rama.
+- **Depende de**: ADR-005, que establece que solo infra deploya y que el `TAG` del stack es el nombre de la rama. **ADR-018 reemplazó esa parte de ADR-005**: cada repo deploya su servicio. Donde abajo dice "le avisa a infra", con ADR-018 el último paso es `docker service update --image <imagen>:prod@<digest de la imagen promovida>` desde el CD del propio repo.
 - **Sigue**: ADR-007, cómo la imagen de la UI sirve para los dos ambientes.
 
 ## Contexto
