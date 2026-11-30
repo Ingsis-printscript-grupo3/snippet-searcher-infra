@@ -31,7 +31,7 @@ cloud "Auth0 (IdP externo, SaaS)" as AUTH0CLOUD {
 }
 
 node "Red pública (borde)" as PUBLICNET {
-  component "nginx (reverse proxy) :80\nrepo snippet-searcher-infra\nCORS, ruteo por prefijo,\nno expone /internal/~** ni printscript-service" as NGINX
+  component "nginx (reverse proxy) :80\nrepo snippet-searcher-infra\nrechaza Origin ajeno (403), ruteo por prefijo,\nno expone /internal/~** ni printscript-service" as NGINX
 }
 
 node "Red interna (docker network)" as INTERNALNET {
