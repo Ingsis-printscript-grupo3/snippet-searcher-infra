@@ -1,7 +1,7 @@
 # ADR-012: Ejecución interactiva y output en vivo: re-ejecutar con los inputs acumulados, transmitiendo la salida línea por línea
 
 - **Estado**: aceptada (2026-11-29)
-- **Implementación**: parcial (2026-11-30). Se implementó la opción B (re-ejecutar con respuesta completa) para la historia 10 y para "ejecutar un snippet". El streaming de la opción C sigue pendiente. Ver la [enmienda](#enmienda-2026-11-30-primero-la-opción-b).
+- **Implementación**: parcial (2026-11-30). Se implementó la opción B (printscript-service#36, snippet-service#31 y printscript-ui#16) (re-ejecutar con respuesta completa) para la historia 10 y para "ejecutar un snippet". El streaming de la opción C sigue pendiente. Ver la [enmienda](#enmienda-2026-11-30-primero-la-opción-b).
 - **Resuelve**: E5 de `auditoria/01-faltantes.md` (F16, F17 y F23): historias 9 y 10, y ejecutar un snippet.
 - **Resuelve también**: el conflicto que dejó abierto `docs/01-arquitectura.md` §12.5, que decía que la historia 10 exigía una sesión con estado, y que eso chocaba con un printscript-service sin estado.
 - **Depende de**:
@@ -17,7 +17,7 @@
 
 **Qué hay hoy:**
 - printscript-service junta todo el output y responde al final (`CollectingOutput`, `ps/common/Outputs.kt:11-17`), con todos los inputs de entrada (`QueueInput`).
-- En la UI, el botón Run está comentado (`SnippetDetail.tsx:92-97`).
+- En la UI, el botón Run solo cambia el ícono, con el tooltip "Run (not available yet)" (`SnippetDetail.tsx`).
 - La pantalla de ejecución del kit solo repite lo que se escribe (`SnippetExecution.tsx`).
 
 **Qué trae el kit de la cátedra (la UI):**
@@ -93,7 +93,7 @@ Relevados el 2026-11-29.
 - `SnippetExecution.tsx` implementa sus TODOs con `fetch` y lee la respuesta a medida que llega. `EventSource` no sirve, porque no permite POST ni mandar el header `Authorization`.
 - Guarda los inputs dados y cuántos eventos ya mostró (`skip`).
 - Al recibir `input-request`, muestra la pregunta. Cuando el usuario contesta, agrega su respuesta a la pantalla y vuelve a pedir.
-- Se descomenta el botón Run, y la pantalla del test muestra el output.
+- Se conecta el botón Run, y la pantalla del test muestra el output.
 
 **El supuesto del que depende todo, escrito:**
 - Con los mismos inputs, un programa PrintScript imprime siempre lo mismo.
@@ -131,11 +131,11 @@ Relevados el 2026-11-29.
 
 **Riesgos y costos aceptados**
 
-- **No sigue la sugerencia del kit (sockets).** Va al checklist: confirmar con la cátedra que se acepta la ejecución interactiva sin WebSocket, re-ejecutando con los inputs acumulados y transmitiendo la salida.
+- **No sigue la sugerencia del kit (sockets).** Queda pendiente confirmar con la cátedra que se acepta la ejecución interactiva sin WebSocket, re-ejecutando con los inputs acumulados y, por ahora, sin transmitir la salida (ver la enmienda).
 - **Depende de que el programa dé siempre lo mismo.**
   - `readEnv` tiene que seguir con un entorno vacío, y el lenguaje no puede tener hora ni azar.
   - Si eso cambia, la re-ejecución podría mostrar una salida distinta de la que el usuario ya vio.
-  - Hay un test que lo cubre: ejecutar dos veces con los mismos inputs da los mismos eventos.
+  - Lo cubre un test de printscript-service (`ExecutionServiceTest`): ejecutar dos veces con los mismos inputs da la misma respuesta.
 - **No repetir la salida al re-ejecutar.** Lo resuelve `skip`: el servidor ejecuta todo, pero no manda lo que el cliente ya tiene. Si la UI calcula mal `skip`, se verían líneas repetidas o faltantes, así que lleva un test propio.
 - **El costo crece con el tamaño del programa y la cantidad de inputs**, porque cada input re-ejecuta desde el principio. La consigna de PrintScript contempla fuentes muy extensas. Con snippets normales son milisegundos, y el tiempo máximo por pedido acota el peor caso.
 - **El usuario puede notar una pausa breve** después de contestar, mientras se re-ejecuta hasta donde estaba. Con snippets normales no se percibe.
@@ -159,6 +159,8 @@ Relevados el 2026-11-29.
 - **Docs**: `docs/01-arquitectura.md` §12.5 (el conflicto queda resuelto) y Anexo B (endpoints nuevos).
 
 ## Para la defensa
+
+> Esta sección describe la opción C completa. Hoy está implementada la B: lo que se puede decir en la defensa sobre lo que corre está en la [enmienda](#enmienda-2026-11-30-primero-la-opción-b). En particular, todavía no hay transmisión (SSE) ni tiempo máximo por pedido.
 
 - **"¿Cómo hicieron la ejecución interactiva?"** Cada vez que el usuario contesta un `readInput`, volvemos a ejecutar el programa desde el principio con todas las respuestas que dio, y transmitimos la salida línea por línea. El servidor no guarda nada entre un pedido y otro.
 - **"¿Por qué siempre da lo mismo?"** PrintScript no tiene loops, ni azar, ni hora, y `readEnv` ve un entorno vacío. Con los mismos inputs, el programa siempre imprime lo mismo, y re-ejecutarlo tarda milisegundos.
@@ -191,15 +193,18 @@ Ejemplo: el snippet es `let n: string = readInput("Nombre?"); println("Hola " + 
 - **printscript-ui**: el botón Run ejecuta y frena (`useSnippetRun`). La caja de output muestra lo impreso, los errores, el `prompt` que espera y los inputs dados. El campo de texto solo se habilita cuando el snippet espera un input.
 
 **Por qué B y no C ahora**
-- **B cumple lo que se ve.** El usuario da los inputs a medida que se los piden y ve lo que se imprimió antes de cada pregunta. Como PrintScript tarda milisegundos, la diferencia con C no se nota en pantalla.
-- **B es el primer paso de C, no un desvío.** C es B más dos cosas: transmitir cada línea y `skip`. El `InputProvider`, el endpoint de snippet-service y el estado de la UI se reutilizan.
+- **B cubre casi toda la historia 10.** Los inputs se piden a medida que hacen falta, y el usuario ve lo que se imprimió antes de cada pregunta. Lo que no cumple al pie de la letra es "a medida que son evaluados": el output llega por tramos, no línea por línea. Como PrintScript tarda milisegundos, en pantalla no se nota.
+- **B es el primer paso de C, no un desvío.** El `InputProvider`, el endpoint de snippet-service y el estado de la UI se reutilizan. Lo que C agrega es lo que está en la lista de pendientes de abajo: transmitir cada línea con `skip`, `snippetVersion`, los límites y el streaming de los tests.
 - **B no toca nginx ni el formato de respuesta de los tests**, así que no puede romper lo que ya funciona antes de la entrega.
 
 **Qué sigue pendiente de la decisión original**
-- **Historia 9 en vivo:** correr un test sigue devolviendo el resultado al final. Es lo único que B no cubre de las historias.
+- **Historia 9 en vivo:** correr un test sigue devolviendo el resultado al final.
+- **Historia 10, output línea por línea:** los inputs se piden a medida que hacen falta (cumple), pero el output llega por tramos hasta el próximo `readInput` (cumple a medias).
 - **`snippetVersion`:** si el owner guarda el snippet entre un input y el siguiente, la próxima re-ejecución usa la versión nueva. No mezcla dos versiones en una misma ejecución, pero el output puede no coincidir con lo que ya se vio.
-- **Tiempo máximo y máximo de inputs por pedido:** no están (es el N19 de la auditoría). Con PrintScript sin loops, el riesgo es bajo.
+- **Tiempo máximo y máximo de inputs por pedido:** no están (el tiempo máximo es el N19 de la auditoría). Con PrintScript sin loops, el riesgo es bajo.
 
 **Para la defensa**
-- **"¿El output es en vivo?"** Llega por tramos: todo lo que se imprime hasta el próximo `readInput`. Como el programa tarda milisegundos, en pantalla no se distingue de una transmisión línea por línea. La transmisión (C) está decidida y es el paso siguiente: el mismo endpoint, respondiendo SSE.
+- **"¿El output es en vivo?"** Llega por tramos: todo lo que se imprime hasta el próximo `readInput`. Como el programa tarda milisegundos, en pantalla no se distingue de una transmisión línea por línea. La transmisión (C) está decidida y es el paso siguiente: en snippet-service, el mismo endpoint respondiendo SSE; en printscript-service, `/executions/stream`.
+- **"¿Cumplen la historia 10?"** Casi toda. Los inputs se piden a medida que hacen falta y se ve lo impreso antes de cada pregunta. El output llega por tramos y no línea por línea: eso es lo que falta, y es la opción C.
+- **"¿Y si el usuario frena y vuelve a ejecutar?"** Cada corrida tiene un número en la UI, y la respuesta de una corrida frenada se descarta. En el servidor no hay nada que cancelar, porque no queda nada abierto.
 - **"¿Por qué no lo hicieron en vivo directamente?"** Priorizamos que ejecutar funcione, que es lo que pide la consigna, sin tocar el proxy ni los tests antes de la entrega. Todo lo de B queda en C.

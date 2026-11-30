@@ -66,6 +66,8 @@ Las historias **9, 10, 12 y 15** se implementan más adelante, pero quedan conte
 | 12. Formatting automático | Implementación completa del job masivo y la tolerancia a fallos fina | Streams, fan-out, idempotencia, DLQ, `bulk_job` (sección 8) |
 | 15. Linting automático | Ídem | Mismo mecanismo que la 12 |
 
+> Más tarde: la 10 se resolvió sin estado, re-ejecutando con los inputs acumulados (ADR-012, opción B). Las 12 y 15 también están implementadas.
+
 Redis **no** es diferido: el lint al crear y los tests automáticos al actualizar (historia 16)
 ya lo usan en este entregable.
 
@@ -569,7 +571,7 @@ permission-service).
 | 7 | Compartir | permission-service (`/users`, Auth0), snippet-service, permission-service (READ) | READ cubre los tests |
 | 8 | Crear tests | snippet-service, permission-service (check OWNER), snippet-db | Se aceptan tests con outputs que no coinciden |
 | 9 | Correr tests | snippet-service, permission-service, bucket, printscript (`/test`), snippet-db | Hoy sincrónico; SSE más adelante |
-| 10 | Ejecución interactiva | snippet-service, printscript-service, UI | Parcial: ADR-012, opción B (sin streaming) |
+| 10 | Ejecución interactiva | snippet-service, permission-service, bucket, printscript-service (`/executions`), UI | Parcial: ADR-012, opción B (sin streaming) |
 | 11 / 14 | Reglas de formato / lint | snippet-service (`rule_config`), printscript (`GET /rules`) | Reglas predeterminadas de PrintScript (Anexo C) |
 | 12 / 15 | Formatting / linting automático | snippet-service, redis (`bulk-job-requests`, pedidos, resultados, DLQ), printscript (worker), bucket, snippet-db | `202` inmediato; tolerante a fallos |
 | 13 | Descargar | snippet-service, permission-service, bucket, printscript (`/format` si `formatted_key` es null) | Con las reglas del owner |
@@ -693,6 +695,7 @@ públicos sin el prefijo `/api`.
 | POST | `/snippets/{id}/tests` | OWNER | Crea un test |
 | PUT / DELETE | `/snippets/{id}/tests/{testId}` | OWNER | Modifica o borra (`404` si el test no es de ese snippet) |
 | POST | `/snippets/{id}/tests/{testId}/run` | READ | Corrida sincrónica (historia 9 sin streaming) |
+| POST | `/snippets/{id}/executions` | READ | `{inputs[]}` → `{outputs[], errors[], waitingForInput, inputPrompt}`. Corre la última versión guardada; `404` sin permiso (historia 10, ADR-012 opción B) |
 | GET | `/rules/{type}?language=printscript` | Autenticado | `lint` \| `format`: defaults + overrides del usuario |
 | PUT | `/rules/{type}?language=printscript` | Autenticado | `[{name, enabled, value}]` → `202 {jobId}` (historias 11, 12, 14, 15) |
 | GET | `/jobs/{jobId}` | Quien lanzó el job | `{total, done, failed, status}` |
