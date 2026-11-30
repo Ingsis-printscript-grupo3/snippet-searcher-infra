@@ -16,7 +16,7 @@
 |---|---|
 | snippet-service, permission-service, printscript-service | En push a `dev` o `prod`, construye la imagen y la publica con dos tags, `:<rama>` y `:<sha>`. Solo en `dev`, entra por SSH a la VM y corre `docker service update --image :<sha>` sobre su servicio (`snippet-service/.github/workflows/cd.yml:55,70`; ídem en los otros dos). En `prod` solo publica: nadie deploya |
 | printscript-ui | Solo publica la imagen (`ui/.github/workflows/cd.yml`). No está en el stack, y su rama principal es `master`, no `prod` |
-| snippet-searcher-infra | En push a `dev` o `prod`, corre `docker stack deploy` del stack completo por SSH, con `cssnr/stack-deploy-action`, `TAG=<rama>` y los secrets del environment de GitHub de esa rama (`infra/.github/workflows/cd.yml`). En `origin/prod` de infra solo están `docker-stack.yml` y el README: no hay CD ni nginx. **Corrección (2026-11-30):** eso vale hasta el merge de `dev` a `prod` del 29/11 (PR #2). Desde entonces `origin/prod` tiene el mismo `cd.yml` y la config de nginx, con HTTPS, que `dev` |
+| snippet-searcher-infra | En push a `dev` o `prod`, corre `docker stack deploy` del stack completo por SSH, con `cssnr/stack-deploy-action`, `TAG=<rama>` y los secrets del environment de GitHub de esa rama (`infra/.github/workflows/cd.yml`). En `origin/prod` de infra solo están `docker-stack.yml` y el README: no hay CD ni nginx. **Corrección (2026-11-30):** eso valió hasta el merge de `dev` a `prod` del 2026-11-29 (PR #2). Desde entonces `origin/prod` tiene `cd.yml` y la config de nginx, con HTTPS |
 
 Consecuencias de ese estado:
 - Conviven dos mecanismos.
@@ -176,7 +176,7 @@ Age-Of-PrintScript deploya exactamente la imagen del sha. Acá el stack usa el t
   - Se renombra `master` a `prod`, porque la tarea pide ramas `dev` y `prod`.
 - **snippet-searcher-infra**:
   - **Primero, llevar `dev` a `prod`.**
-    - `prod` es la rama default de infra y hoy solo tiene `docker-stack.yml`, el README y `.gitignore`: no tiene CD ni nginx (N08, N09).
+    - `prod` es la rama default de infra y hoy solo tiene `docker-stack.yml`, el README y `.gitignore`: no tiene CD ni nginx (N08, N09). **Corrección (2026-11-30):** ya no vale. Desde el PR #2 (2026-11-29), `prod` tiene `cd.yml` y nginx (ver la nota en la tabla de "Contexto").
     - Según GitHub, `workflow_dispatch` solo funciona si el workflow existe en la rama default. Verificarlo: si es así, mientras `cd.yml` no esté en `prod`, todos los avisos fallan.
   - `cd.yml`:
     - `workflow_dispatch:` en los triggers, con los inputs opcionales `service` y `sha`, que se muestran en el resumen.
