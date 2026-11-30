@@ -8,8 +8,8 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    # con detach false el deploy espera a que todo converja. Si un servicio queda reiniciandose en
-    # bucle, el job se corta aca y no a las 6 horas
+    # el paso que espera los updates se corta solo a los 15 minutos (esperar-updates.sh). Esto es por
+    # si otra cosa se cuelga: el job se corta aca y no a las 6 horas
     timeout-minutes: 20
     # el environment de GitHub se llama igual que la rama: dev y prod tienen los mismos secrets con valores distintos
     environment: ${{ github.ref_name }}
@@ -34,11 +34,35 @@ jobs:
           # el de la VM no coinciden del todo
           echo "DEPLOY_START=$(( $(date +%s) - 60 ))" >> "$GITHUB_OUTPUT"
 
+      # la llave para entrar a la VM desde los pasos que no son la action (la action la recibe aparte)
+      - name: Preparar SSH
+        env:
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$VM_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+
+      # una foto de cada servicio antes del deploy: un hash de lo que Swarm compara para decidir si
+      # recrea sus tareas. Con eso, despues del deploy se espera solo a los que cambiaron (ADR-020)
+      - name: Foto de los servicios antes del deploy
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+        run: |
+          # todavia acepta cualquier host key, igual que el CD de los servicios (ADR-018, "Pendiente")
+          ssh -o StrictHostKeyChecking=no -i ~/.ssh/deploy_key "$VM_USER@$VM_HOST" sh -s -- antes < scripts/esperar-updates.sh \
+            > "$RUNNER_TEMP/antes.txt"
+          cat "$RUNNER_TEMP/antes.txt"
+
       # entra por SSH a la VM y corre docker stack deploy contra su Swarm, con el stack armado por
       # archivos: la base primero y despues uno por servicio (ADR-019). resolve_image (por default
       # always) hace que Swarm vuelva a preguntarle a ghcr por el tag: si cambio la imagen, la baja.
-      # detach false: espera a que cada servicio termine su update. Si Swarm tuvo que volver a la
-      # version anterior, igual sale en verde (probado en un Swarm de prueba): lo mira el paso siguiente
+      # detach true: manda los cambios y vuelve. Con detach false la CLI esperaba el monitor de cada
+      # servicio (150 s los propios), uno detras del otro, aunque no hubiera cambiado nada: 9 minutos
+      # por deploy (ADR-020). La espera la hace el paso siguiente, solo donde hace falta.
+      # Si Swarm tuvo que volver a la version anterior, el deploy igual sale en verde: lo mira
+      # "Revisar el stack en la VM"
       - name: Deploy stack
         uses: cssnr/stack-deploy-action@v1
         with:
@@ -52,7 +76,7 @@ jobs:
             stack/permission-service.yml
             stack/printscript-service.yml
             stack/asset-service.yml
-          detach: false
+          detach: true
           host: ${{ secrets.VM_HOST }}
           user: ${{ secrets.VM_USER }}
           ssh_key: ${{ secrets.VM_SSH_KEY }}
@@ -76,6 +100,21 @@ jobs:
           AUTH0_M2M_CLIENT_SECRET_HASH: ${{ steps.secrets.outputs.AUTH0_M2M_CLIENT_SECRET_HASH }}
           NEWRELIC_CONFIG_HASH: ${{ steps.secrets.outputs.NEWRELIC_CONFIG_HASH }}
 
+      # espera, a todos a la vez, a los servicios que este deploy cambio, hasta que Swarm termine su
+      # update (o su rollback). Los que no cambiaron no se esperan: Swarm no les toca las tareas.
+      # Va antes de revisar el stack: un update todavia en curso no figura como rollback
+      - name: Esperar a los servicios que cambiaron
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+        run: |
+          # antes.txt tiene una linea servicio=hash por servicio (vacio si el stack todavia no existia: se
+          # espera a todos). ssh le pasa la linea de comando al shell de la VM, que la separa por espacios:
+          # cada servicio=hash llega como un argumento
+          antes=$(tr '\n' ' ' < "$RUNNER_TEMP/antes.txt")
+          ssh -o StrictHostKeyChecking=no -i ~/.ssh/deploy_key "$VM_USER@$VM_HOST" sh -s -- despues "$antes" \
+            < scripts/esperar-updates.sh
+
       # lo que muestra un docker service inspect de cada servicio despues del deploy: nombres de los
       # secrets que recibe y nombres de sus variables, nunca valores. Falla si alguna variable parece un
       # secreto, o si algun servicio hizo rollback en este deploy (el paso anterior sale en verde igual)
@@ -86,14 +125,9 @@ jobs:
           DEPLOY_START: ${{ steps.secrets.outputs.DEPLOY_START }}
           VM_HOST: ${{ secrets.VM_HOST }}
           VM_USER: ${{ secrets.VM_USER }}
-          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
         # bash explicito corre con pipefail: sin esto el paso sale con el codigo de tee, siempre 0
         shell: bash
         run: |
-          mkdir -p ~/.ssh
-          printf '%s\n' "$VM_SSH_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          # todavia acepta cualquier host key, igual que el CD de los servicios (ADR-018, "Pendiente")
           ssh -o StrictHostKeyChecking=no -i ~/.ssh/deploy_key "$VM_USER@$VM_HOST" sh -s -- "$DEPLOY_START" < scripts/revisar-stack.sh \
             | tee -a "$GITHUB_STEP_SUMMARY"
 
