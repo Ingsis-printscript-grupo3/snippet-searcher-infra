@@ -9,6 +9,9 @@ services:
       NEW_RELIC_APP_NAME: permission-service-${TAG}
       DB_URL: jdbc:postgresql://permission-db:5432/permissions
       DB_USER: ${PERMISSION_DB_USER:?falta PERMISSION_DB_USER}
+      # solo el dominio del ambiente, igual que en snippet-service.yml (ahi esta explicado por que
+      # hace falta aunque la UI este en el mismo dominio)
+      CORS_ALLOWED_ORIGINS: https://${DOMAIN:?falta DOMAIN}
       AUTH0_DOMAIN: dev-wqgopwbv8wx1t2ip.us.auth0.com
       AUTH0_AUDIENCE: https://snippet-searcher-api
       # la aplicacion Machine to Machine con la que busca usuarios para compartir. El client id no es

@@ -80,7 +80,7 @@ Diagrama: **`diagramas/componentes.puml`**.
 | Componente | Tipo | Responsabilidad | Persistencia | Puerto | Repo |
 |---|---|---|---|---|---|
 | UI web | Frontend (cátedra) | Interfaz; login con Auth0 | — | 5173 | fork/config de la UI |
-| nginx | Reverse proxy | Entrada única, CORS, ruteo por prefijo; nunca expone `/internal/**` | — | 80 | `snippet-searcher-infra` |
+| nginx | Reverse proxy | Entrada única, rechaza pedidos con `Origin` ajeno, ruteo por prefijo; nunca expone `/internal/**` | — | 80 | `snippet-searcher-infra` |
 | snippet-service | Kotlin + Spring Boot, JDK 21 | Dominio snippet; orquesta y autoriza | `snippet-db` + bucket | 8080 | `snippet-service` |
 | permission-service | Kotlin + Spring Boot | Permisos genéricos; búsqueda de usuarios | `permission-db` | 8081 | `permission-service` |
 | printscript-service | Kotlin + Spring Boot | Contrato Language para PrintScript; worker | Ninguna | 8082 | `printscript-service` |
@@ -350,7 +350,8 @@ de la cátedra.
 | permission-service (interno) | snippet-service | `POST /internal/permissions`, `GET /internal/permissions/check` → `{type: OWNER \| READ \| NONE}`, `GET /internal/permissions/resources`, `DELETE /internal/permissions` |
 | printscript-service (interno) | snippet-service | Contrato Language (sección 6) |
 
-Enrutamiento de nginx (único punto de entrada, resuelve CORS; no valida tokens, solo reenvía
+Enrutamiento de nginx (único punto de entrada; rechaza con 403 los pedidos con `Origin` de otro dominio, y los
+servicios vuelven a validar el origen con su `CorsConfig` (ADR-004); no valida tokens, solo reenvía
 `Authorization`):
 
 | Prefijo público | Destino |

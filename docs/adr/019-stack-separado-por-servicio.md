@@ -1,10 +1,11 @@
 # ADR-019: El stack está separado en una base y un archivo por servicio
 
 - **Estado**: aceptada (2026-11-30), al mergear este ADR.
-- **Implementación**: hecha en `stack/` y en el CD de infra. **Verificada en dev** el 2026-11-30 (ver "Verificación"). Falta el release a prod.
+- **Implementación**: hecha en `stack/` y en el CD de infra. **Verificada en dev** el 2026-11-30 (ver "Verificación"). **En prod desde el 2026-11-30** (infra#30, 13:50 UTC): el CD salió en verde y dejó los 10 servicios en `1/1`, sin rollbacks.
 - **Resuelve**: la corrección que la cátedra les hizo a otros grupos: "el docker stack debería estar modularizado y separado por servicio".
 - **Va junto con**: ADR-008 (Docker secrets), que se implementa en el mismo cambio: cada archivo declara los secretos de su servicio.
 - **Respeta**: ADR-018 (cada repo deploya solo su servicio con `docker service update`).
+- **Afectada por**: ADR-020, que cambia cómo espera el CD (el costo de los 10 minutos por deploy).
 
 ## Contexto
 
@@ -92,7 +93,7 @@ stack/
 - **La lista de archivos vive en el CD.** El CI la controla contra `stack/`, pero no controla el orden más allá de que `base.yml` vaya primero.
 - **El primer deploy reinicia una vez asset-service y azurite**, aunque la imagen sea la misma: el texto de la imagen pasa de `:latest@sha256:…` a `:main.18@sha256:…` y `:3.38.0@sha256:…`, y Swarm compara el texto (ADR-018). Son unos segundos de corte del bucket.
 - **Subir la versión de asset-service o de azurite es a mano**: cambiar tag y digest en `asset-service.yml`.
-- **Cada deploy de infra tarda unos 10 minutos, aunque no cambie nada** (también un merge de solo docs). Con `detach: false`, la CLI espera el `monitor` de cada servicio, uno detrás del otro, cambie o no: 150 s por cada servicio propio (snippet, permission y printscript), 30 s por el proxy y la UI, y unos segundos por el resto. Medido en dev el 2026-11-30: 9 min (07:50 → 07:59). Otro deploy tardó 11 min (13:03 → 13:14) porque coincidió con el CD de snippet-service: un task nuevo dentro de la ventana del `monitor` reinicia la espera. Es el precio de saber, antes de revisar, en qué quedó cada servicio. El `timeout-minutes: 20` del job deja margen, aunque cada reemplazo de task le suma hasta 150 s.
+- **Cada deploy de infra tarda unos 10 minutos, aunque no cambie nada** (también un merge de solo docs). Con `detach: false`, la CLI espera el `monitor` de cada servicio, uno detrás del otro, cambie o no: 150 s por cada servicio propio (snippet, permission y printscript), 30 s por el proxy y la UI, y unos segundos por el resto. Medido en dev el 2026-11-30: 9 min (07:50 → 07:59). Otro deploy tardó 11 min (13:03 → 13:14) porque coincidió con el CD de snippet-service: un task nuevo dentro de la ventana del `monitor` reinicia la espera. Es el precio de saber, antes de revisar, en qué quedó cada servicio. El `timeout-minutes: 20` del job deja margen, aunque cada reemplazo de task le suma hasta 150 s. **Resuelto en ADR-020** (falta verificar en dev): el deploy pasa a `detach: true` y el CD espera solo a los servicios que cambiaron.
 - **Los ADR 004, 005, 007, 008, 010, 011 y 015 a 018 nombran `docker-stack.yml`**, y algunos con números de línea o anchors (`x-newrelic`, `x-app-deploy`, `x-db-deploy`). Describen el archivo que había cuando se escribieron y no se reescriben. Hoy esos bloques están en el `stack/<servicio>.yml` de cada servicio, y la config de New Relic en `newrelic/newrelic.yml` (ADR-008).
 - **Un Vite local apuntando a la API de dev deja de pasar CORS** si manda el `Origin` `http://localhost:5173`. El uso local normal (todo contra el compose) no cambia: ahí el default de CORS sigue siendo `localhost:5173`.
 
