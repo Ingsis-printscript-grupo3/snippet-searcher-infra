@@ -84,7 +84,7 @@ Además:
 - **A. Dejar `detach: false`.** Es lo de antes: 9 minutos por cada merge, también los de solo docs. Si coincide con el CD de un servicio, son más: una tarea nueva dentro de la ventana del `monitor` reinicia la espera (11 min medidos en ADR-019).
 - **B. `detach: true` sin esperar.** Es rápido, pero `revisar-stack.sh` correría con el update todavía en `updating`. Un deploy que después vuelve a la versión anterior quedaría en verde. Es justo lo que ADR-008 y ADR-018 cerraron.
 - **C. Bajar el `monitor`.** Sigue esperando a todos, uno detrás del otro: baja de 9 minutos a unos 3, pero no a segundos. Además, ADR-017 lo puso en 150 s para que el rollback funcione mientras el contenedor arranca (`start-period` de 120 s). Puede que no haga falta: si Swarm recién da la tarea por corriendo cuando el healthcheck da `healthy`, alcanzaría con un `monitor` corto. **No está probado**, y cambia cuándo se dispara un rollback. Queda como pendiente aparte.
-- **Comparar `Spec` con `PreviousSpec`, sin foto.** Sería un paso menos. Pero en la VM de dev las dos difieren en todos los servicios aunque no cambie nada: `PreviousSpec` no trae `StopGracePeriod` ni `DNSConfig`. Se esperaría siempre.
+- **Comparar `Spec` con `PreviousSpec`, sin foto.** Sería un paso menos. Pero en la VM de dev, después de un deploy que no cambió nada, el hash de las dos dio distinto en los 10 servicios. En los dos que se compararon campo por campo (azurite y snippet-service, este sin mirar las líneas de secrets), la diferencia era que `PreviousSpec` no trae `StopGracePeriod` ni `DNSConfig`. Se esperaría siempre.
 - **Sin foto: esperar a cualquier servicio que quede en `updating`.** Funcionaría en el caso normal: en las pruebas, el estado ya era `updating` apenas volvía la CLI. Pero depende de que Swarm haya empezado el update antes de que el script mire, y un servicio que todavía no empezó se ve igual que uno que no cambió. Con la foto, eso no depende de tiempos, y además el log dice qué cambió en cada deploy.
 - **No deployar si el commit no toca `stack/`** (filtro `paths` en el workflow). El deploy de infra también hace otras cosas aunque no cambie el stack: baja una imagen nueva de un tag que se movió, crea un secret nuevo si cambió su valor en GitHub (ADR-008) y arregla un servicio cuyo CD falló (ADR-018). Con el filtro, esas cosas dejarían de pasar con un merge de infra.
 
@@ -138,7 +138,13 @@ Segunda ronda, con el paso 4 (los 30 s del final), en un Swarm nuevo:
 | Sin cambios, después de borrarlo | Verde | 33 s |
 | `db` sin poder correr (0/1) y un deploy que no la toca | **Rojo**: "Servicios sin todas sus replicas: snippet-searcher_db(0/1)" | 30 s |
 
-**Cómo llegan los argumentos:** el paso del CD pasa la foto como un solo texto, y el shell de la VM lo separa en un argumento por servicio. En la prueba se hizo igual, con `sh -c "… despues $antes"`. Por SSH no se probó: se ve en el primer deploy.
+**Cómo llegan los argumentos:** el paso del CD pasa la foto como un solo texto, y el shell de la VM lo separa en un argumento por servicio. En la prueba se hizo igual, con `sh -c "… despues $antes"`.
+
+**En la VM de dev, por SSH, sin deployar (2026-11-30).** Se corrió el script tal como está en git, con el mismo `ssh … sh -s -- antes` y `despues "$antes"` del CD, contra el stack real de 10 servicios. Es de solo lectura: `inspect` y 30 s de espera.
+- Dos fotos seguidas dieron los mismos 10 hashes.
+- `despues`: "Cambiaron en este deploy: ninguno", "Todo el stack con sus replicas, sin reinicios en 30 s", salida 0, en 33 s.
+
+Con eso quedan probados el paso de argumentos por SSH y el `sh` de Ubuntu. No se probó un deploy real: eso lo da el primer merge.
 
 **En dev, pendiente.** El primer merge después de este ADR tiene que mostrar:
 
