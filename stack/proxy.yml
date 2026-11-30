@@ -1,0 +1,34 @@
+# la unica puerta de entrada al sistema. Lo deploya solo infra: no tiene repo propio
+services:
+  proxy:
+    image: nginx:1.27-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      # el dominio del ambiente. La imagen lo reemplaza en el template al arrancar
+      DOMAIN: ${DOMAIN:?falta DOMAIN}
+    volumes:
+      # la config sale del repo clonado en la VM; INFRA_DIR es su ruta absoluta
+      - ${INFRA_DIR:?falta INFRA_DIR}/nginx/templates/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      # el archivo de validacion que deja certbot, para que nginx lo sirva
+      - ${INFRA_DIR}/certbot/www:/var/www/certbot:ro
+      # los certificados. ro: nginx los lee, no los toca
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+    networks:
+      - backend
+    deploy:
+      replicas: 1
+      resources:
+        limits:
+          memory: 128M
+      # any y no on-failure: nginx ante un docker stop sale con codigo 0 y no se reiniciaria
+      restart_policy:
+        condition: any
+        delay: 5s
+      update_config:
+        parallelism: 1
+        order: start-first
+        failure_action: rollback
+        # 30s alcanza: nginx no tiene healthcheck y levanta en un segundo
+        monitor: 30s

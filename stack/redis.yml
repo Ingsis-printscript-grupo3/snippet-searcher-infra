@@ -1,0 +1,30 @@
+# la cola de trabajos (Redis Streams) entre snippet-service y printscript-service. Va aparte porque
+# es de los dos y no de uno. appendonly + volumen: los pedidos pendientes sobreviven a un reinicio.
+# El bloque deploy esta explicado en snippet-service.yml (el de las bases)
+
+services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - backend
+    deploy:
+      replicas: 1
+      resources:
+        limits:
+          memory: 256M
+      restart_policy:
+        condition: any
+        delay: 5s
+      update_config:
+        order: stop-first
+
+volumes:
+  redis-data:

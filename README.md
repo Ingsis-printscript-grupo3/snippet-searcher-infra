@@ -18,6 +18,49 @@ Docker Swarm. El código de cada servicio vive en su propio repo; acá solo est�
 Cada servicio publica su imagen en cada merge a `dev` o `prod` con dos tags: el nombre de la rama y el
 sha del commit.
 
+## El stack
+
+El stack está separado en archivos, en `stack/` (ADR-019):
+
+| Archivo | Qué tiene |
+| --- | --- |
+| `base.yml` | Lo que es de todos: la red `backend` y el secret con la config de New Relic. Va siempre primero |
+| `proxy.yml` | nginx, la única puerta de entrada |
+| `ui.yml` | la UI |
+| `redis.yml` | la cola de trabajos, compartida por snippet-service y printscript-service |
+| `snippet-service.yml` | snippet-service, su Postgres, su volumen y su contraseña |
+| `permission-service.yml` | permission-service, su Postgres, su volumen, su contraseña y el secret M2M |
+| `printscript-service.yml` | printscript-service |
+| `asset-service.yml` | el asset-service de la cátedra y Azurite, con versión y digest fijos |
+
+El CD los combina en un solo `docker stack deploy`, con un `-c` por archivo. El CI revisa que cada
+archivo de `stack/` esté en esa lista y que el stack combinado resuelva.
+
+Los nombres de los servicios no cambian (`snippet-searcher_<servicio>`), así que el CD de cada repo
+sigue actualizando solo su servicio con `docker service update` (ADR-018).
+
+### Secretos
+
+Las contraseñas de las bases, el secret M2M de Auth0 y la license key de New Relic **no van en el
+environment de ningún contenedor**: son Docker secrets (ADR-008). `docker service inspect` muestra
+solo su nombre, y dentro del contenedor son un archivo en memoria.
+
+1. El CD toma los valores de los secrets del environment de GitHub y `scripts/escribir-secrets.sh`
+   los escribe en `secrets/` (ignorada por git), junto con un hash corto de cada uno.
+2. Cada archivo de `stack/` declara los secrets que usa, con `file:` y el hash en el nombre:
+   `docker stack deploy` los lee en el runner y los crea en el Swarm de la VM.
+3. Los servicios Spring los leen de `/run/secrets` con `configtree`; Postgres, con
+   `POSTGRES_PASSWORD_FILE`; el agente de New Relic, de su `newrelic.yml`, que el secret reemplaza.
+
+**Cambiar un secreto** es cambiar el valor en GitHub y volver a correr el CD de infra: cambia el hash,
+se crea un secret nuevo y Swarm reinicia solo a los servicios que lo usan. El viejo queda en el Swarm
+sin uso; se borra con `docker secret rm <nombre>`. Ojo con las bases: Postgres usa la contraseña
+solo al crear el volumen, así que para cambiarla además hay que hacer `ALTER USER` en la base.
+
+Después de cada deploy, el CD corre `scripts/revisar-stack.sh` en la VM: deja en el resumen del job
+qué secrets y qué variables (solo los nombres) tiene cada servicio, y falla si alguna variable tiene
+nombre de secreto.
+
 ## Ambientes
 
 | Ambiente | Rama | VM |
@@ -45,8 +88,9 @@ Se expone un `location` por servicio que el navegador tenga que poder tocar: hoy
 ## Observabilidad
 
 Los cuatro servicios Java reportan a **New Relic**. El agente va dentro de cada imagen (se engancha
-a la JVM con `-javaagent` en el `ENTRYPOINT` de su Dockerfile); acá solo se le pasa la configuración
-por variables de entorno, en el bloque `x-newrelic` del `docker-stack.yml`.
+a la JVM con `-javaagent` en el `ENTRYPOINT` de su Dockerfile). Su configuración está en
+`newrelic/newrelic.yml`: el CD le pone la license key y la monta en cada servicio como Docker secret,
+encima del `newrelic.yml` de la imagen. Lo único que va por variable es el app name.
 
 La **license key es una sola** para los dos ambientes: viene del secret `NEW_RELIC_LICENSE_KEY` de la
 organización. Lo que separa dev de prod es el `NEW_RELIC_APP_NAME` de cada servicio, que lleva el
@@ -63,7 +107,7 @@ en el NSG de Azure y el dominio de DuckDNS apuntando a la IP de la VM:
 ```bash
 git clone https://github.com/Ingsis-printscript-grupo3/snippet-searcher-infra.git
 cd snippet-searcher-infra
-cp .env.example .env.prod   # completalo: TAG, DOMAIN, INFRA_DIR, las credenciales de las bases y la key de New Relic
+cp .env.example .env.prod   # completalo: TAG, DOMAIN, INFRA_DIR, las credenciales de las bases, el M2M y la key de New Relic
 ```
 
 **El certificado va antes del primer deploy**, porque nginx no arranca si no existe. Como el stack
@@ -74,10 +118,13 @@ sudo apt update && sudo apt install -y certbot
 sudo certbot certonly --standalone -d <dominio> --agree-tos -m <mail> --no-eff-email
 ```
 
-Ahora sí, el stack:
+Ahora sí, el stack. Primero se escriben los archivos de secretos y se cargan sus hashes; después se
+deploya la base y el resto de `stack/`, y al final se borran los archivos:
 
 ```bash
-set -a && . ./.env.prod && set +a && docker stack deploy -c docker-stack.yml snippet-searcher
+set -a && . ./.env.prod && eval "$(./scripts/escribir-secrets.sh)" && set +a
+docker stack deploy -c stack/base.yml $(ls stack/*.yml | grep -v base.yml | sed "s/^/-c /") snippet-searcher
+rm -rf secrets
 ```
 
 El timer de certbot renueva los archivos, pero nginx los lee una sola vez al arrancar. El hook le
