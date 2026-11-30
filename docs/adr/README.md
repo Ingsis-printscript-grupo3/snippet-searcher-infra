@@ -19,7 +19,7 @@ estado de cada una está al principio de su archivo.
 | [012](012-ejecucion-interactiva-reejecutar-con-streaming.md) | Ejecución interactiva y output en vivo: re-ejecutar con los inputs acumulados, transmitiendo la salida línea por línea | postergada |
 | [013](013-divergencias-doc-codigo.md) | Qué se corrige en cada diferencia entre `docs/01-arquitectura.md` y el código | parcial |
 | [014](014-token-en-localstorage.md) | La UI guarda la sesión de Auth0 en `localStorage` | hecha (falta bajar el vencimiento del token en Auth0) |
-| [015](015-traza-a-traves-de-redis.md) | La traza de New Relic cruza Redis, y el camino feliz deja logs | postergada |
+| [015](015-traza-a-traves-de-redis.md) | La traza de New Relic cruza Redis, y el camino feliz deja logs | hecha en el código (falta verificar en New Relic tras el deploy) |
 | [016](016-alertas.md) | Alertas: qué se avisa, cómo se detecta y dónde quedan definidas | parcial (falta solo la de la DLQ) |
 | [017](017-recuperacion-automatica-restart-y-healthcheck.md) | Recuperación automática: política de restart y qué mide el healthcheck | **hecha** (salvo el punto 3, que depende de 004) |
 
