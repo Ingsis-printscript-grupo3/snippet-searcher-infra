@@ -35,7 +35,7 @@ for servicio in $(docker stack services "$stack" --format '{{.Name}}' | sort); d
     done
     # estado y comienzo del ultimo update del servicio; vacio si nunca se actualizo
     update=$(docker service inspect "$servicio" \
-        --format '{{if .UpdateStatus}}{{.UpdateStatus.State}} {{.UpdateStatus.StartedAt.Unix}}{{end}}')
+        --format '{{with .UpdateStatus}}{{.State}} {{with .StartedAt}}{{.Unix}}{{else}}0{{end}}{{end}}')
     if [ -n "$update" ]; then
         estado=${update% *}
         empezo=${update#* }

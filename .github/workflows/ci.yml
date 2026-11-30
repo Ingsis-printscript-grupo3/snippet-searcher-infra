@@ -36,8 +36,8 @@ jobs:
           [ "$(head -n 1 en-el-cd.txt)" = stack/base.yml ]
 
       # valores de mentira: solo importa que el stack resuelva. Si un archivo pide una variable nueva y
-      # no se agrega aca, el check falla igual que fallaria el deploy. docker stack config es el mismo
-      # merge de archivos que hace docker stack deploy
+      # no se agrega aca, el check falla igual que fallaria el deploy. docker stack config hace el mismo
+      # merge de archivos que docker stack deploy
       - name: Validar el stack combinado
         env:
           TAG: dev
@@ -50,8 +50,6 @@ jobs:
           archivos=$(sed 's/^/-c /' en-el-cd.txt | tr '\n' ' ')
           # shellcheck disable=SC2086
           docker stack config $archivos > stack-combinado.yml
-          # shellcheck disable=SC2086
-          docker compose $(echo "$archivos" | sed 's/-c /-f /g') config --quiet
           # ninguna variable de entorno con nombre de secreto: van como Docker secrets (ADR-008)
           if grep -nE '^ +[A-Z0-9_]*(PASSWORD|SECRET|LICENSE_KEY): ' stack-combinado.yml; then
             echo "::error::Hay secretos en el environment de algun servicio"

@@ -59,7 +59,8 @@ solo al crear el volumen, así que para cambiarla además hay que hacer `ALTER U
 
 Después de cada deploy, el CD corre `scripts/revisar-stack.sh` en la VM: deja en el resumen del job
 qué secrets y qué variables (solo los nombres) tiene cada servicio, y falla si alguna variable tiene
-nombre de secreto.
+nombre de secreto o si algún servicio volvió a la versión anterior (rollback) en ese deploy:
+`docker stack deploy` sale con 0 aunque haya habido rollback.
 
 ## Ambientes
 

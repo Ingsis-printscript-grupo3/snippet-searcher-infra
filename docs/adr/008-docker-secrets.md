@@ -1,7 +1,7 @@
 # ADR-008: Los secretos del stack van como Docker secrets
 
 - **Estado**: aceptada (2026-11-29). **Enmendada el 2026-11-30** al implementarla: la license key de New Relic también pasa a ser un secret (antes era la excepción), y el nombre de cada secret lleva un hash del valor en vez de una versión a mano (`_v1`). Las dos enmiendas están explicadas en "Decisión" y en "Por qué no las otras".
-- **Implementación**: **hecha** (2026-11-30) en infra (`stack/`, `scripts/escribir-secrets.sh`, `scripts/revisar-stack.sh`, `newrelic/newrelic.yml`, CD y CI), y en `application.properties` de snippet-service y permission-service. Probada en un Swarm de prueba (ver "Verificación"); en dev se verifica con el deploy de este cambio.
+- **Implementación**: **hecha** (2026-11-30) en infra (`stack/`, `scripts/escribir-secrets.sh`, `scripts/revisar-stack.sh`, `newrelic/newrelic.yml`, CD y CI), y en `application.properties` de snippet-service (#33) y permission-service (#18), que se mergean antes que infra. Probada en un Swarm de prueba (ver "Verificación"); en dev se verifica con el deploy de este cambio.
 - **Resuelve**: el manejo de secretos dentro de E2 en `auditoria/01-faltantes.md`, que había dejado pendiente ADR-003. Y la corrección que la cátedra les hizo a otros grupos: "no inyectar en el CI/CD las variables con `env:`; los secrets cargarlos en Docker".
 - **Depende de**:
   - ADR-007: un tenant de Auth0 por ambiente, con sus propias credenciales M2M.
@@ -66,7 +66,7 @@ y ver las contraseñas en texto plano. Lo mismo con `docker inspect` de un conte
 
 **Cómo se crean, en cada deploy de infra:**
 1. **Un paso del CD que solo escribe archivos.** Recibe los cuatro secretos de GitHub en su `env:` y corre `scripts/escribir-secrets.sh`, que los escribe en `secrets/` (en `.gitignore`, con permisos solo para el usuario) y arma `secrets/newrelic.yml` a partir de `newrelic/newrelic.yml` del repo con `envsubst`. Lo único que sale de ese paso es un hash de cada archivo.
-2. **El paso de deploy no recibe ningún secreto.** Su `env:` tiene solo configuración (`TAG`, `DOMAIN`, usuarios, hashes). `docker stack deploy` lee los archivos de `secrets/` en el runner (la action deploya contra un Docker Context remoto por SSH) y crea los secrets en el Swarm de la VM. Es el `docker secret create`, pero desde el CD y no a mano.
+2. **El paso de deploy no recibe ningún secreto de la aplicación.** Su `env:` tiene solo configuración (`TAG`, `DOMAIN`, usuarios, hashes); lo único sensible que recibe es la llave SSH para entrar a la VM, como input de la action. `docker stack deploy` lee los archivos de `secrets/` en el runner (la action deploya contra un Docker Context remoto por SSH) y crea los secrets en el Swarm de la VM. Es el `docker secret create`, pero desde el CD y no a mano.
 3. **Un paso final** borra `secrets/` del runner, aunque el deploy falle.
 
 **El nombre lleva un hash del valor** (enmienda: antes decía `_v1`, `_v2` a mano):
@@ -138,6 +138,7 @@ y ver las contraseñas en texto plano. Lo mismo con `docker inspect` de un conte
 - **Postgres aplica la contraseña solo cuando inicializa un volumen vacío.** Para cambiarla en una base que ya existe, además hay que hacer `ALTER USER ... PASSWORD`. Esto pasa también con variables de entorno.
 - **Al cambiar la config de New Relic** (`newrelic/newrelic.yml`) cambia el hash y se reinician los cuatro servicios que la usan. Es lo esperable: el agente la lee al arrancar.
 - **printscript-service recibe un secret**, el `newrelic.yml` con la license key. Antes la tenía en el entorno; ahora es un archivo fuera de `/run/secrets`. Sigue sin recibir contraseñas.
+- **El primer deploy reinicia casi todo, una vez.** Los cuatro servicios Java (secret nuevo y environment distinto) y las dos bases (`POSTGRES_PASSWORD_FILE` en vez de `POSTGRES_PASSWORD`). Las bases usan `stop-first`, así que quedan unos segundos caídas. Conviene deployarlo, y el release a prod, en un momento tranquilo.
 - **Orden del primer deploy:** primero los PRs de snippet-service y permission-service (`configtree`), después infra. Si infra fuera primero, los servicios viejos no leerían `/run/secrets`, usarían la contraseña por default, no conectarían, y Swarm volvería a la versión anterior. Al revés no pasa nada: con la variable todavía puesta, la variable gana.
 
 **Qué hay que verificar en la VM** (lo hace el CD con `scripts/revisar-stack.sh`; también se puede a mano)
@@ -161,9 +162,9 @@ y ver las contraseñas en texto plano. Lo mismo con `docker inspect` de un conte
 | Redeploy sin cambios | Ningún servicio crea tareas nuevas |
 | Cambiar la contraseña de permission | Se crea un secret nuevo y solo se actualizan permission-db y permission-service |
 | `docker service update --image` de un servicio (ADR-018) | Conserva sus secrets |
-| `docker stack deploy --detach=false` con un update que termina en rollback | **Sale con 0**. Por eso `revisar-stack.sh` falla si algún servicio quedó en `rollback_*` en este deploy |
+| `docker stack deploy --detach=false` con un update que termina en rollback | **Sale con 0**. Por eso `revisar-stack.sh` falla si algún servicio quedó en `rollback_*` en este deploy. Probado: después de un update que terminó en `rollback_completed`, el script sale con 1; mirando solo desde después de ese update, sale con 0 |
 
-**En los servicios:** el test nuevo de cada uno arma un directorio con los archivos (`DB_PASSWORD`, `AUTH0_M2M_CLIENT_SECRET`, con y sin salto de línea al final) y comprueba que el `application.properties` real los toma.
+**En los servicios:** el test nuevo de cada uno arma un directorio con los archivos (`DB_PASSWORD`, `AUTH0_M2M_CLIENT_SECRET`, con y sin salto de línea al final) y comprueba que los placeholders del `application.properties` real los toman, sin el salto de línea. La ruta `/run/secrets/` en sí la cubre la prueba de punta a punta de arriba, no esos tests.
 
 **En dev:** pendiente, con el deploy de este cambio.
 

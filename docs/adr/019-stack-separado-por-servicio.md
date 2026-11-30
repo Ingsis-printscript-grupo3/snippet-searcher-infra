@@ -53,7 +53,7 @@ stack/
 - **La regla para saber dónde va algo:** si es de un solo servicio (su base, su volumen, sus secretos), va en el archivo de ese servicio. Si es de más de uno, va aparte: la red y la config de New Relic en `base.yml`; Redis, que usan dos servicios, en su propio archivo.
 - **`base.yml` va siempre primero.** `docker stack deploy` resuelve las rutas relativas (los `file:` de los secrets) desde la carpeta del primer archivo.
 - **El CD lista los archivos uno por uno** en el `file:` de la action, que acepta varios separados por espacio y les pone un `-c` a cada uno. El CI compara esa lista con lo que hay en `stack/`: un archivo nuevo que no se agrega al CD nunca se deployaría, y así el CI falla.
-- **El CI valida el stack combinado** con `docker stack config`, que hace el mismo merge que `docker stack deploy`, y con `docker compose config`.
+- **El CI valida el stack combinado** con `docker stack config`, que hace el mismo merge que `docker stack deploy`.
 - **Nombre del stack, de los servicios y de los volúmenes: iguales.** El primer deploy no recrea nada por el cambio de archivos: Swarm compara la definición de cada servicio, no de qué archivo salió.
 - **Los bloques `deploy` se repiten** en cada archivo (`restart_policy`, `update_config`, límites). Las explicaciones están una sola vez, en `snippet-service.yml`, y los demás remiten ahí.
 
@@ -67,7 +67,7 @@ stack/
 - **Un cambio de un servicio toca el archivo de ese servicio.** El diff de un PR dice qué servicio cambia sin leer el resto, y un archivo no puede romper la definición de otro servicio por un anchor compartido.
 - **Coincide con cómo está organizado el resto:** un repo por servicio (ADR-002), un CD por servicio (ADR-018), y ahora un archivo de stack por servicio. Cada archivo tiene todo lo que su servicio necesita (base, volumen, secretos) y nada más.
 - **No cambia nada de lo que ya funciona.** Mismo stack, mismos nombres, mismos volúmenes, mismo CD de servicios.
-- **Se puede deployar una parte.** `docker stack deploy -c stack/base.yml -c stack/redis.yml snippet-searcher` actualiza solo Redis y no borra los demás servicios (sin `--prune`, que la action no pasa). Sirve, por ejemplo, para probar un cambio de un servicio a mano en la VM.
+- **Se puede deployar una parte.** `docker stack deploy -c stack/base.yml -c stack/redis.yml snippet-searcher` actualiza solo Redis y no borra los demás servicios (sin `--prune`, que la action no pasa). Igual hace falta correr antes `scripts/escribir-secrets.sh`: `base.yml` declara el secret de New Relic y pide su hash. Sirve, por ejemplo, para probar un cambio de un servicio a mano en la VM.
 
 ## Por qué no las otras
 
@@ -96,7 +96,7 @@ stack/
 
 - `docker-stack.yml` → `stack/*.yml`.
 - `.github/workflows/cd.yml`: la lista de archivos en `file:`, `detach: false` y los pasos de ADR-008.
-- `.github/workflows/ci.yml`: la comparación de la lista con `stack/`, `docker stack config` y `docker compose config` del stack combinado.
+- `.github/workflows/ci.yml`: la comparación de la lista con `stack/`, `docker stack config` del stack combinado y el control de que ninguna variable tenga nombre de secreto.
 - README ("El stack" y "Levantar una VM nueva") y `.env.example`.
 
 ## Verificación
