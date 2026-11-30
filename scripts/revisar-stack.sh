@@ -59,7 +59,13 @@ if [ -n "$en_el_env" ]; then
     fallo=1
 fi
 if [ -n "$con_rollback" ]; then
-    echo "::error::Swarm volvio a la version anterior de:$con_rollback. Ver docker service ps <servicio>" >&2
+    echo "::error::Swarm volvio a la version anterior de:$con_rollback" >&2
+    # por que: el error de las ultimas tareas que no llegaron a quedar corriendo
+    for item in $con_rollback; do
+        servicio=${item%%:*}
+        echo "Ultimas tareas de $servicio:" >&2
+        docker service ps "$servicio" --no-trunc --format "{{.CurrentState}} | {{.Error}}" | head -n 4 >&2
+    done
     fallo=1
 fi
 exit "$fallo"

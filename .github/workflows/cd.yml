@@ -62,8 +62,9 @@ jobs:
           # la config de nginx se monta desde el repo clonado en la VM, en la misma ruta en dev y prod
           INFRA_DIR: /home/azureuser/snippet-searcher-infra
           # el dominio del ambiente: nginx lo usa en el server_name y en la ruta del certificado, y
-          # snippet-service en CORS
-          DOMAIN: ${{ secrets.VM_HOST }}
+          # snippet-service en CORS. Es publico y sale de la rama, con la convencion de los dos dominios.
+          # No sale de VM_HOST: ese secret es para entrar por SSH y puede ser la IP
+          DOMAIN: grupo3-snippet-${{ github.ref_name }}.duckdns.org
           # los usuarios de las bases y el client id de Auth0 no son secretos (ADR-008), pero ya estaban
           # cargados como secrets de GitHub
           SNIPPET_DB_USER: ${{ secrets.SNIPPET_DB_USER }}
