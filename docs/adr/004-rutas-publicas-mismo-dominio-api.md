@@ -19,10 +19,10 @@
 - Hoy nginx solo enruta `/snippets` y `/users` (`infra/nginx/templates/default.conf.template:57-66`).
   - `/rules`, `/jobs` y `/file-types` no llegan a snippet-service en la VM.
   - La UI no está: falta `location /` (`:68`).
-- **CORS hoy**:
-  - snippet-service lo configura (`ss/common/CorsConfig.kt`) con tres orígenes (`infra/docker-stack.yml:99`). permission-service no tiene.
-  - El comentario de `CorsConfig.kt:7-9` ya dice que, con nginx adelante, UI y backend comparten origen y la config "deja de hacer falta".
-  - El de `docker-stack.yml:97-98` explica por qué igual están los dominios propios. snippet-service no tiene `forward-headers-strategy`, así que Spring ve el pedido como `http`, y un `Origin: https://...` del mismo dominio le parece cruzado.
+- **CORS al 2026-11-29**, antes de la revisión (desde entonces cambió: ver "Implementación"):
+  - snippet-service lo configuraba (`ss/common/CorsConfig.kt`) con tres orígenes, en el `docker-stack.yml` de ese momento. Desde ADR-019 el stack está en `stack/` y la lista es solo `https://${DOMAIN}`. permission-service no tenía.
+  - El comentario de `CorsConfig.kt:7-9` en snippet-service dice que, con nginx adelante, UI y backend comparten origen y la config "deja de hacer falta".
+  - El comentario de `stack/snippet-service.yml` explica por qué igual está el dominio propio. snippet-service no tiene `forward-headers-strategy`, así que Spring ve el pedido como `http`, y un `Origin: https://...` del mismo dominio le parece cruzado.
 - **Qué dice la cátedra**:
   - La consigna, los casos de uso y los apuntes no mencionan CORS, nginx ni dominios.
   - La clase `theory/06-https.pdf` (diapositivas 28 a 40) enseña CORS con código de Spring y la advertencia de `http.cors {}` con Spring Security. No tiene una tarea que lo exija; la tarea con checklist está en `05-ssh-docker-swarm.pdf` y no lo menciona.
@@ -50,7 +50,7 @@
 | | 1. Borrar la configuración | 2. Mantener CORS para desarrollo local, como el kit y la clase | 3. Validar el origen en nginx y en los dos servicios |
 |---|---|---|---|
 | Qué es | Mismo origen en todos lados: en la VM lo da nginx y en la compu de cada uno, el proxy de Vite | En local, la UI le pega directo a `:8080` y `:8081`, con CORS en los dos servicios solo para `http://localhost:5173`. En la VM sigue siendo mismo origen | Mismo origen como en la 1, más una lista blanca con un solo origen: el dominio del ambiente (y `localhost:5173` en local). nginx corta con 403 lo que trae otro `Origin`, y cada servicio lo vuelve a chequear con su `CorsConfig` |
-| A favor | Local y VM funcionan igual. Sin configuración que nadie ejercita | Sigue al pie de la letra el escenario de la clase. Queda código de CORS para mostrar | Es lo que pidió la consulta. El servidor rechaza el pedido ajeno en vez de confiar en el navegador. Local y VM funcionan igual |
+| A favor | Local y VM funcionan igual. Sin configuración que nadie ejercita | Sigue al pie de la letra el escenario de la clase. Queda código de CORS para mostrar | Es lo que pidió la consulta. Un pedido que una página ajena dispara desde el navegador se corta en el servidor, sin depender solo de que el navegador no deje leer la respuesta. Local y VM funcionan igual |
 | En contra | Contradice la consulta. Toda la protección queda del lado del navegador | Local y VM se comportan distinto. Se deja de usar el proxy de Vite, que ya anda | Configuración en tres lugares, que tiene que coincidir con el dominio. Ya pasó que no coincidía (ADR-008, "Verificación") |
 
 ## Decisión
@@ -80,7 +80,8 @@
 - **Solo se configura la UI, no se desarrolla.** Cambia la base URL; no se tocan pantallas del kit.
 - **De paso, enruta lo que hoy falta.** Un solo `location /api/` cubre todo snippet-service: `/rules`, `/jobs`, `/file-types` y los endpoints que vengan.
 - **Con la UI en el mismo origen, el navegador no necesita permiso de CORS.** CORS es la forma en que un servidor le da permiso a una página de **otro** origen para leer sus respuestas. Si la página y la API comparten esquema, host y puerto, el navegador no lo consulta.
-- **Pero igual se valida el origen, del lado del servidor.** La same-origin policy la aplica el navegador, y cómo la aplica depende del navegador. Con la lista blanca, un pedido que llega con el `Origin` de otra página se rechaza antes de tocar la API, aunque traiga token. Es una sola regla ("solo nuestro dominio"), y está en nginx y en cada servicio, así un servicio sigue protegido si algún día se lo expone por otro camino.
+- **Pero igual se valida el origen, del lado del servidor.** La same-origin policy la aplica el navegador, y no impide que el pedido salga: un pedido "simple" de otra página llega igual al servidor, y lo que el navegador bloquea es leer la respuesta. Con la lista blanca, un pedido que llega con el `Origin` de otra página se rechaza antes de tocar la API, aunque traiga token. Es una sola regla ("solo nuestro dominio"), y está en nginx y en cada servicio, así un servicio sigue protegido si algún día se lo expone por otro camino.
+- **Es una capa más, no el control de acceso.** El `Origin` lo pone el navegador: curl o un script lo omiten y pasan la validación. Lo que protege la API es el JWT, y otra página no lo puede adjuntar porque está en el `localStorage` de nuestro origen (ADR-014), que es también por qué no hace falta CSRF. La validación de origen frena a páginas de otro origen dentro de un navegador.
 - **La misma forma de trabajar en la compu y en la VM.** Con el proxy de Vite, un problema de rutas o de origen aparece en los dos lados o en ninguno.
 
 ## Por qué no las otras
@@ -131,7 +132,7 @@
 - **Si en el futuro otra página de otro dominio tiene que usar la API**, hay que sumar ese origen en tres lugares: el `map` de nginx y `CORS_ALLOWED_ORIGINS` de los dos servicios.
 - **El dominio tiene que coincidir en los tres lugares.** Si `DOMAIN` sale mal, la UI no puede escribir (ya pasó: ADR-008, "Verificación"). Lo cubre que los tres lean la misma variable `DOMAIN` del stack.
 - **Orden del deploy**: primero infra (el stack con `CORS_ALLOWED_ORIGINS` para permission-service), después la imagen nueva de permission-service. Al revés, permission-service arrancaría con el default `http://localhost:5173` y rechazaría al dominio propio. El riesgo es chico: la UI solo le hace `GET /users`, y un GET del mismo origen no lleva `Origin`.
-- **El template de nginx no viaja con el deploy**: se monta desde el clon de la VM. Después de mergear, en cada VM hay que correr `git pull` en el clon y `docker service update --force snippet-searcher_proxy` (igual que en `docs/checklist-release-prod.md`). Si no, nginx sigue sin la regla del 403.
+- **El template de nginx no viaja con el deploy**: se monta desde el clon de la VM. Después de mergear, en cada VM hay que correr `git pull` en el clon y `docker service update --force snippet-searcher_proxy` (igual que en `docs/checklist-release-prod.md`). Si no, nginx sigue sin la regla del 403. Para que no pase en silencio, `scripts/revisar-stack.sh` le pega a `/health` con un `Origin` ajeno después de cada deploy y deja un warning en el job si no recibe 403. No falla el CD, porque el CD corre antes de que alguien pueda hacer el `git pull`.
 - **Verificar en dev** con los cuatro casos: sin `Origin` y con el propio, 200; con uno ajeno y su preflight, 403. Se probaron localmente con `nginx:1.27-alpine` y un certificado de prueba; en dev todavía no.
 - **El navegador habla con Auth0, que está en otro dominio.** Eso se configura en el panel de Auth0, cargando el dominio de cada ambiente en Allowed Web Origins y en las URLs de callback y de logout.
 

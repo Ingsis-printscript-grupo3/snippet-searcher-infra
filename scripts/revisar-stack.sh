@@ -11,6 +11,11 @@
 #   timestamp Unix. docker stack deploy sale con 0 aunque haya habido rollback, igual que
 #   docker service update (ADR-018), asi que hay que preguntarle a cada servicio.
 #
+# Avisa, sin fallar, si nginx no rechaza un Origin ajeno (ADR-004). El template se monta desde el
+# clon de la VM y el deploy no lo actualiza: hace falta git pull en el clon y
+# docker service update --force del proxy. No falla porque el CD corre antes de que alguien pueda
+# hacer ese paso.
+#
 # Tambien se puede correr a mano en la VM: sh scripts/revisar-stack.sh [desde]
 
 set -eu
@@ -52,6 +57,18 @@ for servicio in $(docker stack services "$stack" --format '{{.Name}}'); do
         esac
     fi
 done
+
+# El 443 tiene un solo server, asi que contesta aunque se le pegue por localhost; -k porque el
+# certificado es del dominio. Se espera 403: un Origin que no es el del ambiente
+echo
+origen_ajeno=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 \
+    -H 'Origin: https://sitio-ajeno.com' https://localhost/health || true)
+if [ "$origen_ajeno" = "403" ]; then
+    echo "nginx rechaza un \`Origin\` ajeno: 403."
+else
+    echo "nginx contesto $origen_ajeno a un \`Origin\` ajeno, y se esperaba 403."
+    echo "::warning::nginx no rechaza un Origin ajeno ($origen_ajeno). Falta git pull en el clon de la VM y docker service update --force snippet-searcher_proxy (ADR-004)" >&2
+fi
 
 fallo=0
 if [ -n "$en_el_env" ]; then
