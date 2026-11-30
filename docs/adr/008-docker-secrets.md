@@ -1,7 +1,7 @@
 # ADR-008: Los secretos del stack van como Docker secrets
 
 - **Estado**: aceptada (2026-11-29). **Enmendada el 2026-11-30** al implementarla: la license key de New Relic también pasa a ser un secret (antes era la excepción), y el nombre de cada secret lleva un hash del valor en vez de una versión a mano (`_v1`). Las dos enmiendas están explicadas en "Decisión" y en "Por qué no las otras".
-- **Implementación**: **hecha** (2026-11-30) en infra (`stack/`, `scripts/escribir-secrets.sh`, `scripts/revisar-stack.sh`, `newrelic/newrelic.yml`, CD y CI), y en `application.properties` de snippet-service (#33) y permission-service (#18). **Verificada en dev** el 2026-11-30 (ver "Verificación"). Falta el release a prod.
+- **Implementación**: **hecha** (2026-11-30) en infra (`stack/`, `scripts/escribir-secrets.sh`, `scripts/revisar-stack.sh`, `newrelic/newrelic.yml`, CD y CI), y en `application.properties` de snippet-service (#33) y permission-service (#18). **Verificada en dev** el 2026-11-30, salvo el secret M2M y New Relic, que necesitan login (ver "Verificación"). Falta el release a prod.
 - **Resuelve**: el manejo de secretos dentro de E2 en `auditoria/01-faltantes.md`, que había dejado pendiente ADR-003. Y la corrección que la cátedra les hizo a otros grupos: "no inyectar en el CI/CD las variables con `env:`; los secrets cargarlos en Docker".
 - **Depende de**:
   - ADR-007: un tenant de Auth0 por ambiente, con sus propias credenciales M2M.
@@ -170,12 +170,12 @@ y ver las contraseñas en texto plano. Lo mismo con `docker inspect` de un conte
 
 **En dev, el 2026-11-30:**
 1. Se mergearon snippet-service#33 y permission-service#18. Sus CD deployaron las imágenes con `configtree` (todavía con las variables puestas, que ganan).
-2. Se mergeó infra#26. Su CD terminó **en rojo, y estuvo bien**: `revisar-stack.sh` encontró a `snippet-searcher_proxy` en `rollback_completed`. Todos los demás servicios, incluidos los que pasaban a Docker secrets, quedaron en `completed`.
-   - La causa no era de este cambio, pero este cambio la hizo visible. El CD tomaba `DOMAIN` del secret `VM_HOST`, y en dev `VM_HOST` es la IP: nginx buscaba el certificado en `/etc/letsencrypt/live/<IP>/` y no arrancaba. Pasaba en cada deploy de infra desde el 27/11, sin que nadie lo viera, porque el CD no miraba los rollbacks.
+2. Se mergeó infra#26. Su CD terminó **en rojo, y estuvo bien**: `revisar-stack.sh` encontró a `snippet-searcher_proxy` en `rollback_completed`. Los otros siete, incluidos los que pasaban a Docker secrets, quedaron en `completed`; Redis y la UI no cambiaron.
+   - La causa no era de este cambio, pero este cambio la hizo visible. El CD tomaba `DOMAIN` del secret `VM_HOST`, y en dev `VM_HOST` es la IP: nginx buscaba el certificado en `/etc/letsencrypt/live/<IP>/` y no arrancaba. Venía pasando desde el 27/11 (`df87be4`, cuando `DOMAIN` empezó a salir de `VM_HOST`), sin que nadie lo viera, porque el CD no miraba los rollbacks.
    - El CORS nuevo (`https://${DOMAIN}`) también tomó la IP, así que snippet-service rechazaba al propio dominio de dev: un preflight con el origen de dev daba 403, y la UI no podía escribir. Con `Origin: https://<IP>` daba 200, lo que confirmó que `VM_HOST` es la IP.
 3. infra#27 arma `DOMAIN` desde la rama (`grupo3-snippet-<rama>.duckdns.org`). Su CD quedó en verde.
 
-Lo que muestra el resumen del último CD, para todos los servicios: `1/1`, ninguna variable con nombre de secreto, y por ejemplo:
+Lo que muestra el resumen del último CD, para todos los servicios: `1/1`, ninguna variable con nombre de secreto (`POSTGRES_PASSWORD_FILE` es la ruta del archivo, no la contraseña), y por ejemplo:
 
 | Servicio | Docker secrets | Variables (solo nombres) |
 |---|---|---|

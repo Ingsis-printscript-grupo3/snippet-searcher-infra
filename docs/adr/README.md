@@ -12,7 +12,7 @@ estado de cada una está al principio de su archivo.
 | [005](005-deploy-solo-desde-infra.md) | Un solo camino de deploy: solo el repo de infra toca las VMs | reemplazada por 018 |
 | [006](006-promover-la-misma-imagen.md) | De dev a prod se promueve la misma imagen, no se reconstruye | postergada |
 | [007](007-auth0-un-tenant-por-ambiente.md) | Auth0: un tenant por ambiente, y la UI lee su configuración al arrancar | postergada |
-| [008](008-docker-secrets.md) | Los secretos del stack van como Docker secrets | **hecha y verificada en dev** (falta el release a prod) |
+| [008](008-docker-secrets.md) | Los secretos del stack van como Docker secrets | **hecha y verificada en dev** (falta probar el secret M2M y New Relic, y el release a prod) |
 | [009](009-id-de-regla-de-lint-en-la-libreria.md) | Las violaciones de lint traen el id de la regla desde la librería, en una versión nueva | postergada |
 | [010](010-reevaluacion-aviso-al-arrancar.md) | Re-evaluación con cada versión nueva del parser: printscript-service avisa al arrancar | postergada |
 | [011](011-reevaluacion-invalidos-y-tests.md) | Re-evaluación: los snippets que dejan de ser válidos quedan marcados, y se vuelven a correr los tests | postergada |

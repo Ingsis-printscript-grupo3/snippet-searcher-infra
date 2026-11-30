@@ -71,6 +71,8 @@ stack/
 
 ## Por qué no las otras
 
+- **`DOMAIN` desde un secret o una variable de environment de GitHub.** Hasta infra#27 salía del secret `VM_HOST`, que es para SSH y en dev es la IP: nginx no encontraba su certificado y CORS rechazaba al propio dominio (ADR-008, "Verificación"). Una variable de environment funcionaría, pero hay que cargarla a mano en cada ambiente y no queda en el repo. Armarlo desde la rama deja la convención versionada y revisable. El costo: el CD depende de que los dominios sigan el patrón `grupo3-snippet-<ambiente>.duckdns.org` y de que las ramas se llamen como los ambientes (`dev`, `prod`), que hoy es así.
+
 - **A. Un solo archivo.** Es lo que la cátedra marcó. Además, los anchors hacían que un cambio en `x-app-deploy` cambiara tres servicios a la vez sin que el diff lo dijera.
 - **C. Un stack por servicio.**
   - Cambian los nombres de los servicios (`<stack>_<servicio>`), así que hay que cambiar el CD de los cuatro repos (ADR-018).
@@ -116,7 +118,7 @@ stack/
 
 **CORS en dev**, después de infra#27: un preflight con `Origin: https://grupo3-snippet-dev.duckdns.org` da 200; con `http://localhost:5173` o con el dominio de prod, 403.
 
-**`DOMAIN` sale de la rama** desde infra#27: `grupo3-snippet-<rama>.duckdns.org`. No sale de una variable de environment de GitHub porque así la convención queda en el repo, versionada y revisable, y no hay nada que configurar a mano por ambiente. El costo es que el CD depende de que los dos dominios sigan ese patrón.
+**`DOMAIN` sale de la rama** desde infra#27: `grupo3-snippet-<rama>.duckdns.org` (por qué, en "Por qué no las otras").
 
 ## Para la defensa
 
