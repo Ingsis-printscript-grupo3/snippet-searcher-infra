@@ -1,6 +1,6 @@
 # ADR-018: Cada repo deploya solo su servicio, en dev y en prod, con la imagen fijada por digest
 
-- **Estado**: aceptada (2026-11-30). **Reemplaza la decisión de ADR-005** (solo infra deploya). De ADR-005 sigue valiendo el análisis; lo que cambia es quién deploya.
+- **Estado**: propuesta (2026-11-30). Pasa a aceptada si el equipo mergea este PR. **Da vuelta la decisión de ADR-005** (solo infra deploya), que se aceptó el 2026-11-29 y nunca se implementó. De ADR-005 sigue valiendo el análisis; lo que cambia es quién deploya.
 - **Implementación**: en los PRs `ci/deploy-por-servicio` de snippet-service, permission-service, printscript-service y printscript-ui. Falta cargar los secrets de la VM de prod (ver "Qué tiene que hacer el equipo") y verificar en las VMs.
 - **Resuelve**: la pregunta que la cátedra les hizo a otros grupos: "si se actualiza un solo servicio, ¿se deploya solo ese a la VM y no todos?".
 - **No cambia**: ADR-006 (promover la misma imagen en vez de reconstruirla) sigue postergado. Un merge a `prod` todavía construye su propia imagen.
@@ -45,7 +45,7 @@ Se repitió el último caso con una imagen construida como en el CD (buildx, con
 
 - Merge a `dev` → VM de dev. Merge a `prod` → VM de prod.
 - El job `deploy` corre `docker service update --image <imagen>:<rama>@<digest> snippet-searcher_<servicio>` por SSH. El `<digest>` es el de la build de ese mismo run (`outputs.digest` de `docker/build-push-action`).
-- La VM sale de secrets de la organización según la rama: `VM_DEV_HOST`, `VM_USER` y `VM_SSH_KEY` para dev (los de siempre), y `VM_PROD_HOST`, `VM_PROD_USER` y `VM_PROD_SSH_KEY` para prod. Si falta uno, el job falla con el nombre del secret y no se conecta a la otra VM.
+- La VM sale de secrets (de la organización o del repo) según la rama: `VM_DEV_HOST`, `VM_USER` y `VM_SSH_KEY` para dev (los de siempre), y `VM_PROD_HOST`, `VM_PROD_USER` y `VM_PROD_SSH_KEY` para prod. Si falta uno, el job falla con el nombre del secret y no se conecta a la otra VM.
 - `concurrency` por rama, igual que ya tenían los servicios. Ahora también la UI.
 
 **Infra no cambia:** sigue haciendo `docker stack deploy` del stack entero cuando se mergea infra (cambió el stack, nginx o una variable). Ese deploy ya no reinicia los servicios que no cambiaron, porque el string que deja cada servicio es el mismo que arma infra.
@@ -59,14 +59,14 @@ Se repitió el último caso con una imagen construida como en el CD (buildx, con
 
 - **Se deploya solo lo que cambió, y se ve en el comando:** `docker service update` de un servicio. No depende de que Swarm compare bien el stack entero.
 - **Prod se actualiza en el mismo merge**, sin esperar a que alguien toque infra.
-- **Funciona hoy**, sin depender de un release de infra a `prod` ni de un token nuevo. El equipo solo tiene que cargar los secrets de prod.
+- **Funciona hoy**, sin un token nuevo ni cambios en el CD de infra. El equipo solo tiene que cargar los secrets de prod.
 - **Arregla el reinicio de todo** que causaba el `:<sha>`, sin cambiar el CD de infra.
 
 ## Por qué no las otras
 
 - **B de ADR-005: los repos le avisan a infra, e infra corre `docker stack deploy`.**
   - Necesita un token personal o una GitHub App en cada repo, que vence y depende de quien lo creó.
-  - `workflow_dispatch` necesita el workflow en la rama default de infra, que es `prod`. Hasta el próximo release de infra, los avisos fallan.
+  - Pide cambiar el CD de infra (trigger `workflow_dispatch`, `concurrency`) y llevar ese cambio a `prod` antes de que funcione allá.
   - Que se deploye "solo ese" queda en manos de la comparación de Swarm sobre todo el stack. Funciona, pero es más difícil de mostrar.
   - Lo que B tenía a favor sigue siendo cierto y es el costo de esta decisión: la llave SSH de las VMs queda en los secrets de la organización, compartida con 4 repos en vez de 1 (ver "Consecuencias").
 - **Seguir deployando `:<sha>`.** Es lo que estaba. Cada deploy de infra reinicia los servicios aunque no cambien (tabla de arriba).
@@ -78,17 +78,26 @@ Se repitió el último caso con una imagen construida como en el CD (buildx, con
 
 **Costos aceptados**
 
-- **La llave SSH de las VMs vive en secrets de la organización**, visibles para los repos de servicios y de la UI. Cualquier workflow de esos repos podría usarla, también uno que alguien del equipo agregue en una rama (los PRs desde forks no reciben secrets).
+- **La llave SSH de las VMs queda al alcance de los repos de servicios y de la UI**, no solo de infra. Cualquier workflow de esos repos podría usarla, también uno que alguien del equipo agregue en una rama (los PRs desde forks no reciben secrets).
 - **Dos formas de deployar:** cada repo su servicio, e infra el stack. No se pisan: los dos dejan el mismo string, `:<rama>@<digest del tag>`.
 - **Si un deploy de servicio falla y hace rollback**, el tag `:<rama>` ya apunta a la imagen nueva. El próximo deploy de infra la vuelve a intentar.
-- **Una vez, después de mergear esto**, el próximo deploy de infra en dev reinicia los tres servicios: todavía tienen el string `:<sha>` de antes. Después ya no.
+- **Orden de merge.** Primero los PRs de los servicios y de la UI, y este de infra al final. Cada merge de servicio redeploya ese servicio con `:dev@<digest>`. Si infra se mergea antes, su deploy reinicia una vez los servicios que todavía tienen el `:<sha>` viejo.
+- **Releases a prod.** Un merge de un servicio a `prod` ya corre en la VM de prod, aunque infra todavía no se haya mergeado a `prod`. Si un cambio de servicio necesita algo nuevo del stack (una variable, una ruta de nginx), primero va infra a `prod`. Hoy `docker-stack.yml` y `nginx/` son iguales en `dev` y en `prod`.
 - **El deploy no manda credenciales de ghcr** (`docker service update` sin `--with-registry-auth`). No hacen falta: los paquetes de los 3 servicios y de la UI son públicos (verificado el 2026-11-30 con la API de GitHub). Si alguno pasa a privado, la VM necesita un `docker login ghcr.io` con un token de solo lectura.
 - **El host key de la VM no se verifica** (`StrictHostKeyChecking=no`). Hay una propuesta aparte que pide un secret más por VM.
 
-**Qué tiene que hacer el equipo** (en GitHub, *Organization settings → Secrets and variables → Actions*)
+**Qué tiene que hacer el equipo**
 
-1. Crear `VM_PROD_HOST`, `VM_PROD_USER` y `VM_PROD_SSH_KEY`, con los mismos valores que `VM_HOST`, `VM_USER` y `VM_SSH_KEY` del environment `prod` de infra. Darles acceso a los 4 repos: snippet-service, permission-service, printscript-service y printscript-ui.
-2. Darle a printscript-ui acceso a `VM_DEV_HOST`, `VM_USER` y `VM_SSH_KEY`. Hoy no ve ningún secret de la organización. Hacerlo **antes** de mergear el PR de la UI, o su primer deploy falla.
+Los valores son los mismos que `VM_HOST`, `VM_USER` y `VM_SSH_KEY` del environment `prod` de infra. Hay dos formas, y el workflow funciona igual con cualquiera:
+
+- **Secrets de la organización** (lo necesita un admin de la organización, en *Organization settings → Secrets and variables → Actions*):
+  1. Crear `VM_PROD_HOST`, `VM_PROD_USER` y `VM_PROD_SSH_KEY`, con acceso a snippet-service, permission-service, printscript-service y printscript-ui.
+  2. Darle a printscript-ui acceso a `VM_DEV_HOST`, `VM_USER` y `VM_SSH_KEY`. Hoy no ve ningún secret de la organización.
+- **Secrets de cada repo**, con los mismos nombres (alcanza con ser admin del repo, en *Settings → Secrets and variables → Actions*):
+  1. En los 4 repos: `VM_PROD_HOST`, `VM_PROD_USER` y `VM_PROD_SSH_KEY`.
+  2. En printscript-ui, además: `VM_DEV_HOST`, `VM_USER` y `VM_SSH_KEY`, con los valores del environment `dev` de infra.
+
+Lo de printscript-ui va **antes** de mergear su PR, o su primer deploy falla. Los de prod, antes del próximo merge a `prod`.
 
 **Qué hay que verificar en la VM** (no se puede ver desde GitHub)
 
@@ -107,4 +116,4 @@ Se repitió el último caso con una imagen construida como en el CD (buildx, con
   4. Se puede mostrar con `docker service ps`: solo snippet-service tiene una tarea nueva.
 - **"¿Y cuando se deploya infra, no reinicia todo?"** No. Infra corre `docker stack deploy`, y Swarm reinicia un servicio solo si cambió su definición. Cada servicio quedó con `:prod@sha256:<digest>`, que es justo lo que infra resuelve para `:prod`, así que no ve cambios. Antes, con `:<sha>`, sí los reiniciaba. Lo probamos con un Swarm de prueba (tabla de arriba).
 - **"¿Por qué el digest y no el sha?"** El digest identifica la imagen exacta. El sha está en el tag `:<sha>` de ghcr, que apunta al mismo digest, y en el resumen del job.
-- **"¿Por qué no deploya todo infra, que es lo que decía ADR-005?"** Porque necesitaba un token nuevo en cada repo y un release de infra a prod para funcionar. Con este cambio el deploy por servicio anda hoy en los dos ambientes. El costo es que la llave SSH está en los secrets de la organización y no en un solo repo.
+- **"¿Por qué no deploya todo infra, que es lo que decía ADR-005?"** Porque necesitaba un token nuevo en cada repo, que vence y es de una persona, y cambiar el CD de infra en los dos ambientes. Con este cambio el deploy por servicio anda hoy en los dos ambientes. El costo es que la llave SSH queda al alcance de 4 repos y no de uno solo.

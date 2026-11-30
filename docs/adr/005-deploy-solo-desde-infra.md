@@ -1,7 +1,7 @@
 # ADR-005: Un solo camino de deploy: solo el repo de infra toca las VMs
 
-- **Estado**: aceptada (2026-11-29). **Reemplazada por ADR-018** (2026-11-30): se eligió la opción A, cada repo deploya su servicio, en dev y en prod. El análisis de abajo sigue valiendo; el reinicio que A "muy probablemente" causaba quedó comprobado y resuelto en ADR-018.
-- **Implementación**: no se implementa. Lo que se hizo está en ADR-018.
+- **Estado**: aceptada (2026-11-29). **ADR-018 (propuesta, 2026-11-30) la reemplaza** si se mergea: elige la opción A, cada repo deploya su servicio, en dev y en prod. El análisis de abajo sigue valiendo; el reinicio que A "muy probablemente" causaba quedó comprobado y resuelto en ADR-018.
+- **Implementación**: no se implementa si se acepta ADR-018.
 - **Resuelve**: la parte "quién deploya" de E2 en `auditoria/01-faltantes.md` (N05 a, b y d; también N01 para la UI).
 - **Siguen**:
   - Cómo pasa una imagen de dev a prod: ADR-006.
