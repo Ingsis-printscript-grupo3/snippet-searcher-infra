@@ -58,17 +58,32 @@ for servicio in $(docker stack services "$stack" --format '{{.Name}}'); do
     fi
 done
 
-# El 443 tiene un solo server, asi que contesta aunque se le pegue por localhost; -k porque el
-# certificado es del dominio. Se espera 403: un Origin que no es el del ambiente
+# El pedido sale de adentro del contenedor del proxy, contra 127.0.0.1:443. Desde la VM, localhost:443
+# no contesta (en el primer deploy dio timeout): el puerto lo publica la red de Swarm. La imagen
+# nginx:alpine trae curl. El 443 tiene un solo server, asi que contesta aunque no se use el dominio;
+# -k porque el certificado es del dominio. Se espera 403: un Origin que no es el del ambiente
 echo
-origen_ajeno=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 \
-    -H 'Origin: https://sitio-ajeno.com' https://localhost/health || true)
-if [ "$origen_ajeno" = "403" ]; then
-    echo "nginx rechaza un \`Origin\` ajeno: 403."
+proxy=$(docker ps -q -f "name=${stack}_proxy" | head -n 1)
+if [ -z "$proxy" ]; then
+    origen_ajeno="sin contenedor del proxy"
 else
-    echo "nginx contesto $origen_ajeno a un \`Origin\` ajeno, y se esperaba 403."
-    echo "::warning::nginx no rechaza un Origin ajeno ($origen_ajeno). Falta git pull en el clon de la VM y docker service update --force snippet-searcher_proxy (ADR-004)" >&2
+    origen_ajeno=$(docker exec "$proxy" curl -sk -o /dev/null -w '%{http_code}' --max-time 10 \
+        -H 'Origin: https://sitio-ajeno.com' https://127.0.0.1/health || true)
 fi
+case "$origen_ajeno" in
+    403)
+        echo "nginx rechaza un \`Origin\` ajeno: 403."
+        ;;
+    200)
+        echo "nginx contesto 200 a un \`Origin\` ajeno, y se esperaba 403."
+        echo "::warning::nginx no rechaza un Origin ajeno. Falta git pull en el clon de la VM y docker service update --force ${stack}_proxy (ADR-004)" >&2
+        ;;
+    *)
+        # otra respuesta o ninguna: el chequeo no pudo medir, no es que nginx deje pasar
+        echo "No se pudo chequear si nginx rechaza un \`Origin\` ajeno (${origen_ajeno:-sin respuesta})."
+        echo "::warning::No se pudo chequear el rechazo de Origin ajeno en nginx (${origen_ajeno:-sin respuesta})" >&2
+        ;;
+esac
 
 fallo=0
 if [ -n "$en_el_env" ]; then
