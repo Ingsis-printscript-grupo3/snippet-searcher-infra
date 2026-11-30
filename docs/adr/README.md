@@ -16,7 +16,7 @@ estado de cada una está al principio de su archivo.
 | [009](009-id-de-regla-de-lint-en-la-libreria.md) | Las violaciones de lint traen el id de la regla desde la librería, en una versión nueva | postergada |
 | [010](010-reevaluacion-aviso-al-arrancar.md) | Re-evaluación con cada versión nueva del parser: printscript-service avisa al arrancar | postergada |
 | [011](011-reevaluacion-invalidos-y-tests.md) | Re-evaluación: los snippets que dejan de ser válidos quedan marcados, y se vuelven a correr los tests | postergada |
-| [012](012-ejecucion-interactiva-reejecutar-con-streaming.md) | Ejecución interactiva y output en vivo: re-ejecutar con los inputs acumulados, transmitiendo la salida línea por línea | postergada |
+| [012](012-ejecucion-interactiva-reejecutar-con-streaming.md) | Ejecución interactiva y output en vivo: re-ejecutar con los inputs acumulados, transmitiendo la salida línea por línea | parcial: opción B (sin streaming) |
 | [013](013-divergencias-doc-codigo.md) | Qué se corrige en cada diferencia entre `docs/01-arquitectura.md` y el código | parcial |
 | [014](014-token-en-localstorage.md) | La UI guarda la sesión de Auth0 en `localStorage` | hecha (falta bajar el vencimiento del token en Auth0) |
 | [015](015-traza-a-traves-de-redis.md) | La traza de New Relic cruza Redis, y el camino feliz deja logs | hecha en el código (falta verificar en New Relic tras el deploy) |

@@ -1,7 +1,7 @@
 # ADR-012: Ejecución interactiva y output en vivo: re-ejecutar con los inputs acumulados, transmitiendo la salida línea por línea
 
 - **Estado**: aceptada (2026-11-29)
-- **Implementación**: postergada. La cátedra difirió US9 y US10. `/executions` recibe todos los inputs juntos y devuelve la salida al final.
+- **Implementación**: parcial (2026-11-30). Se implementó la opción B (re-ejecutar con respuesta completa) para la historia 10 y para "ejecutar un snippet". El streaming de la opción C sigue pendiente. Ver la [enmienda](#enmienda-2026-11-30-primero-la-opción-b).
 - **Resuelve**: E5 de `auditoria/01-faltantes.md` (F16, F17 y F23): historias 9 y 10, y ejecutar un snippet.
 - **Resuelve también**: el conflicto que dejó abierto `docs/01-arquitectura.md` §12.5, que decía que la historia 10 exigía una sesión con estado, y que eso chocaba con un printscript-service sin estado.
 - **Depende de**:
@@ -13,7 +13,7 @@
 **Qué piden las historias:**
 - **Historia 9**: correr un test y *"ver el output del test a medida que es evaluado"*.
 - **Historia 10**: ejecutar *"proporcionando los inputs a medida que hacen falta y viendo los outputs a medida que son impresos"*.
-- Las dos estaban postergadas para más adelante en la cursada (`docs/02-user-stories.md`). **Ahora la cátedra las pide.**
+- Las dos estaban postergadas para más adelante en la cursada (`docs/02-user-stories.md`). El documento de casos de uso de la cátedra dice que *"más tarde en la cursada"* se ve cómo implementar las historias 9, 10, 12 y 15. La consigna, en cambio, lista *ejecutar* un snippet entre los casos de uso que se deben soportar.
 
 **Qué hay hoy:**
 - printscript-service junta todo el output y responde al final (`CollectingOutput`, `ps/common/Outputs.kt:11-17`), con todos los inputs de entrada (`QueueInput`).
@@ -169,3 +169,37 @@ Relevados el 2026-11-29.
   - Nosotros logramos lo mismo sin estado.
 - **"¿Qué pasa si el usuario nunca contesta?"** Nada. No queda ningún recurso ocupado en el servidor: el próximo pedido llega cuando conteste, y si no contesta, nunca llega.
 - **"¿Y si el programa es enorme?"** Cada input lo re-ejecuta, así que cuesta más. Lo acota un tiempo máximo por pedido. Para los snippets de la plataforma son milisegundos. Si el lenguaje agregara loops, cambiaríamos a una sesión con WebSocket.
+
+## Enmienda (2026-11-30): primero la opción B
+
+**Qué pasó.** La consigna pide que el usuario pueda "ejecutar" un snippet, y no se podía: el botón Run solo cambiaba el ícono, y la caja de output repetía lo que se escribía. El test de Cypress "Can run snippets" pasaba igual, porque solo hace clic y mira que exista la caja. Faltaba poco para la entrega, y C toca tres repos con streaming de punta a punta.
+
+**Qué se implementó: la opción B.** Mismo modelo que C (re-ejecutar desde cero con los inputs acumulados, sin estado), pero la respuesta llega completa.
+
+Ejemplo: el snippet es `let n: string = readInput("Nombre?"); println("Hola " + n);`.
+1. El usuario aprieta Run. La UI manda `inputs: []`. El programa se frena en el `readInput` y la respuesta dice `waitingForInput: true, inputPrompt: "Nombre?"`.
+2. El usuario escribe "Feli". La UI manda `inputs: ["Feli"]`, se re-ejecuta desde el principio, y la respuesta trae `outputs: ["Hola Feli"]` y `waitingForInput: false`.
+
+- **printscript-service, `POST /executions`** (el mismo de siempre, no `/executions/stream`):
+  - La respuesta suma `waitingForInput` (booleano) e `inputPrompt` (el texto del `readInput`, que puede ser `""`; por eso hay un booleano aparte).
+  - Un `InputProvider` propio guarda el `prompt` cuando se acaban los inputs y corta. Hace falta porque el `Engine` convierte cualquier excepción en un `Failure` genérico, y de ahí no se puede saber por qué cortó.
+  - Cuando falta un input, `errors` **sigue trayendo** un error. Así, un test con menos inputs de los que pide el snippet sigue dando ERROR, en la corrida a pedido y en la automática de la historia 16.
+- **snippet-service, `POST /snippets/{id}/executions`** (sin `/api`, como el resto hoy, ADR-004):
+  - Body `{ inputs: [...] }`. Permiso de lectura: el owner o alguien a quien se lo compartieron. Sin permiso, 404.
+  - Ejecuta la **última versión guardada**, como los tests.
+  - Si el snippet espera un input, devuelve `errors: []`: para quien ejecuta no es un error, es la pregunta siguiente.
+- **printscript-ui**: el botón Run ejecuta y frena (`useSnippetRun`). La caja de output muestra lo impreso, los errores, el `prompt` que espera y los inputs dados. El campo de texto solo se habilita cuando el snippet espera un input.
+
+**Por qué B y no C ahora**
+- **B cumple lo que se ve.** El usuario da los inputs a medida que se los piden y ve lo que se imprimió antes de cada pregunta. Como PrintScript tarda milisegundos, la diferencia con C no se nota en pantalla.
+- **B es el primer paso de C, no un desvío.** C es B más dos cosas: transmitir cada línea y `skip`. El `InputProvider`, el endpoint de snippet-service y el estado de la UI se reutilizan.
+- **B no toca nginx ni el formato de respuesta de los tests**, así que no puede romper lo que ya funciona antes de la entrega.
+
+**Qué sigue pendiente de la decisión original**
+- **Historia 9 en vivo:** correr un test sigue devolviendo el resultado al final. Es lo único que B no cubre de las historias.
+- **`snippetVersion`:** si el owner guarda el snippet entre un input y el siguiente, la próxima re-ejecución usa la versión nueva. No mezcla dos versiones en una misma ejecución, pero el output puede no coincidir con lo que ya se vio.
+- **Tiempo máximo y máximo de inputs por pedido:** no están (es el N19 de la auditoría). Con PrintScript sin loops, el riesgo es bajo.
+
+**Para la defensa**
+- **"¿El output es en vivo?"** Llega por tramos: todo lo que se imprime hasta el próximo `readInput`. Como el programa tarda milisegundos, en pantalla no se distingue de una transmisión línea por línea. La transmisión (C) está decidida y es el paso siguiente: el mismo endpoint, respondiendo SSE.
+- **"¿Por qué no lo hicieron en vivo directamente?"** Priorizamos que ejecutar funcione, que es lo que pide la consigna, sin tocar el proxy ni los tests antes de la entrega. Todo lo de B queda en C.

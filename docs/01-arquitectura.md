@@ -569,7 +569,7 @@ permission-service).
 | 7 | Compartir | permission-service (`/users`, Auth0), snippet-service, permission-service (READ) | READ cubre los tests |
 | 8 | Crear tests | snippet-service, permission-service (check OWNER), snippet-db | Se aceptan tests con outputs que no coinciden |
 | 9 | Correr tests | snippet-service, permission-service, bucket, printscript (`/test`), snippet-db | Hoy sincrónico; SSE más adelante |
-| 10 | Ejecución interactiva | snippet-service, printscript-service | Diferida (sección 12.5) |
+| 10 | Ejecución interactiva | snippet-service, printscript-service, UI | Parcial: ADR-012, opción B (sin streaming) |
 | 11 / 14 | Reglas de formato / lint | snippet-service (`rule_config`), printscript (`GET /rules`) | Reglas predeterminadas de PrintScript (Anexo C) |
 | 12 / 15 | Formatting / linting automático | snippet-service, redis (`bulk-job-requests`, pedidos, resultados, DLQ), printscript (worker), bucket, snippet-db | `202` inmediato; tolerante a fallos |
 | 13 | Descargar | snippet-service, permission-service, bucket, printscript (`/format` si `formatted_key` es null) | Con las reglas del owner |
@@ -630,6 +630,9 @@ La librería emite cada línea al `println` y pide inputs de forma bloqueante y 
 9 se resuelve con SSE desde snippet-service (compatible con servicios sin estado). La 10 exige
 una **ejecución viva esperando inputs** (sesión con estado, WebSocket o SSE + canal de entrada),
 que choca con un printscript-service stateless y descartable: queda como **decisión futura**.
+
+> Resuelto en ADR-012: se re-ejecuta con los inputs acumulados, sin estado. Está implementada la
+> opción B (respuesta completa); el streaming queda pendiente.
 
 ### 12.6 Limitaciones de la librería
 
