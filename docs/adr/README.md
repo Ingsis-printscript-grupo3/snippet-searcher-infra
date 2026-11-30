@@ -8,7 +8,7 @@ estado de cada una está al principio de su archivo.
 | 001 | Cantidad de servicios. Está en [01-arquitectura.md](../01-arquitectura.md), sección 3 | hecha |
 | 002 | Un repositorio por servicio. Está en [01-arquitectura.md](../01-arquitectura.md), sección 4 | hecha |
 | [003](003-identidad-y-autenticacion-entre-servicios.md) | Identidad de punta a punta y autenticación entre servicios | parcial |
-| [004](004-rutas-publicas-mismo-dominio-api.md) | Rutas públicas: la UI y la API en el mismo dominio, con la API bajo `/api`, y sin CORS | parcial |
+| [004](004-rutas-publicas-mismo-dominio-api.md) | Rutas públicas: la UI y la API en el mismo dominio, con la API bajo `/api`, y validando el origen | parcial (validación de origen hecha en el código, falta verificar en dev; falta el prefijo `/api`) |
 | [005](005-deploy-solo-desde-infra.md) | Un solo camino de deploy: solo el repo de infra toca las VMs | reemplazada por 018 |
 | [006](006-promover-la-misma-imagen.md) | De dev a prod se promueve la misma imagen, no se reconstruye | postergada |
 | [007](007-auth0-un-tenant-por-ambiente.md) | Auth0: un tenant por ambiente, y la UI lee su configuración al arrancar | postergada |

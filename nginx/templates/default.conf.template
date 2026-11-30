@@ -7,6 +7,18 @@
 # del contenedor, asi que $host, $request_uri y las nuestras quedan intactas.
 # Gracias a eso el mismo archivo sirve en dev y en prod, cada uno con su dominio y su certificado.
 
+# Validacion de origen (ADR-004). La UI y la API comparten dominio, asi que ninguna pagina de otro
+# origen tiene por que pedirle nada a este. Si el pedido trae un Origin, tiene que ser el nuestro;
+# si no trae (curl, Postman, navegar, un GET del mismo origen), pasa. No se agrega
+# Access-Control-Allow-Origin: eso da permiso en vez de quitarlo, y Spring ya lo pone cuando
+# corresponde; con los dos, la respuesta saldria con el header repetido y el navegador la descarta.
+# El map va aca y no dentro del server porque nginx solo lo acepta en el contexto http
+map $http_origin $origen_ajeno {
+    default             1;
+    ""                  0;
+    "https://${DOMAIN}" 0;
+}
+
 # El 80 solo deja pasar la validacion de let's encrypt y manda todo lo demas a https
 server {
     listen 80;
@@ -47,6 +59,13 @@ server {
 
     # un snippet se puede subir como archivo y el default de nginx es 1m
     client_max_body_size 10m;
+
+    # corta antes de llegar a los servicios lo que viene de otra pagina (el map de arriba). Va en el
+    # server y no en cada location, asi un location nuevo queda cubierto solo. Un if con return es
+    # el uso de if que nginx garantiza
+    if ($origen_ajeno) {
+        return 403;
+    }
 
     # para probar que el proxy esta vivo
     location = /health {
