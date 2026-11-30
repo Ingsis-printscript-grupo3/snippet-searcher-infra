@@ -50,6 +50,8 @@ if ($Ambiente -eq 'prod') {
 
 $secure = Read-Host "Pega el access token del usuario de prueba" -AsSecureString
 $token = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
+# la consola de las DevTools lo muestra entre comillas, y es facil copiarlas
+$token = $token.Trim().Trim("'", '"')
 
 # HttpClient y no Invoke-RestMethod: en PowerShell 5.1 Invoke-RestMethod tira excepcion con
 # cualquier 4xx, y aca los 4xx son justamente lo que buscamos. Ademas reusa la conexion
@@ -215,7 +217,7 @@ finally {
                 'Ms prom'  = [math]::Round($ms.Average)
                 'Ms max'   = $ms.Maximum
             }
-        } | Format-Table -AutoSize | Out-String | Write-Host
+        } | Format-Table -AutoSize | Out-String -Width 200 | Write-Host
 
         $total = $resultados.Count
         $con4xx = @($resultados | Where-Object { $_.Status -ge 400 -or $_.Status -eq 0 }).Count
