@@ -141,13 +141,13 @@ Está en snippet-service#27 y printscript-service#32. En los dos servicios es el
 | Atributos | handlers de cada stream (`job/StreamConsumers.kt`, `streams/WorkerHandlers.kt`) y `RuleService` | `snippetId`, `jobId` y `testId` en la transacción, para buscar trazas por snippet |
 | Dependencia | `build.gradle.kts` | `com.newrelic.agent.java:newrelic-api:9.5.0`, la misma versión que el agente de los Dockerfiles |
 
-El JSON de `payload` no cambió: los tests de contrato de ADR-013 no se tocaron.
+El JSON de `payload` no cambió: el diff no toca `StreamMessages.kt`, donde están los mensajes.
 
 ### En qué difiere del plan de arriba
 
 1. **La DLQ no pasa por el productor**: `moveToDlq` hace el `XADD` con los campos del record original. Si pasara por el productor, escribiría la traza del hilo que mueve el mensaje (un poll, sin transacción), no la del pedido original. Costo: ahora hay dos lugares que hacen `XADD`. Si el recorte de ADR-011 (`MAXLEN`) se agrega en el productor, hay que agregarlo también ahí.
 2. **No hay una implementación "que no hace nada" en el código de producción.** La de New Relic, sin agente, ya no hace nada. Los tests del runner que existían la usan y siguen pasando: esa es la prueba de "sin agente funciona igual". Para verificar la traza, los tests usan `RecordingTraceContext`, que anota en qué transacción pasó cada cosa. Una implementación vacía no dejaría verificar nada.
-3. **Los atributos los ponen los handlers, no los servicios.** `SnippetService` y `BulkJobResultService` ya tienen seis dependencias y detekt (`LongParameterList`) corta en siete. Los handlers ya tienen el mensaje parseado. En los pedidos HTTP sobre un snippet, el id ya está en la URL de la transacción. En un `POST /snippets`, el id está en el log `Snippet creado`.
+3. **Los atributos los ponen los handlers, no los servicios.** `SnippetService` y `BulkJobResultService` ya tienen seis dependencias y detekt (`LongParameterList`) corta en siete. Los handlers ya tienen el mensaje parseado. En los pedidos HTTP sobre un snippet, el id está en el log `Snippet creado` o `Snippet actualizado` de esa misma traza.
 4. **"Encolado" se loguea cuando el `XADD` pasó de verdad**: `publishAfterCommit` recibe un callback que corre después de publicar. Si se logueara al registrar la publicación y la transacción hiciera rollback, el log diría algo que no pasó.
 5. **"Job terminado" sale una sola vez**: `BulkJob.closeIfResolved()` ahora dice si el job se cerró recién ahora. En un reparto repetido el job puede llegar ya cerrado.
 
@@ -174,6 +174,7 @@ El JSON de `payload` no cambió: los tests de contrato de ADR-013 no se tocaron.
   - que los `XADD` de `publishAfterCommit` salgan con la transacción HTTP todavía activa;
   - el nombre exacto con que APM muestra las transacciones (debería ser `OtherTransaction/RedisStream/<stream>`);
   - si el muestreo o el límite de spans esconden partes de una traza grande (un job con muchos snippets).
+  - si New Relic agrupa la transacción HTTP de `PATCH /snippets/{id}` por la ruta o por la URL con el id (por eso los ids van en los logs).
 
   Se confirma con el guion de abajo.
 
@@ -181,7 +182,7 @@ El JSON de `payload` no cambió: los tests de contrato de ADR-013 no se tocaron.
 
 1. **Disparar la traza.** En la UI de dev, con un usuario que tenga dos o tres snippets en PrintScript: Reglas de formato → cambiar una regla → guardar.
 2. **Encontrar el primer log.** New Relic → Logs, buscar `"Reglas de FORMAT actualizadas"`. Abrir el log: tiene `jobId` en el texto y el atributo `trace.id`.
-3. **Ver todos los logs de esa traza.** Clic en el `trace.id` (o filtrar `trace.id:"<valor>"`). Tienen que aparecer, en orden: `Reglas de FORMAT actualizadas` → `Reparto del job` → `Encolado en format-requests` (uno por snippet), los de snippet-service → `Formato procesado` (uno por snippet), los de printscript-service → `Formato aplicado` → `Job terminado`. La misma consulta en NRQL:
+3. **Ver todos los logs de esa traza.** Clic en el `trace.id` (o filtrar `trace.id:"<valor>"`). Los logs vienen de `snippet-service-dev` y `printscript-service-dev` (`entity.name`). Tienen que aparecer, en orden: `Reglas de FORMAT actualizadas` → `Reparto del job` → `Encolado en format-requests` (uno por snippet), los de snippet-service → `Formato procesado` (uno por snippet), los de printscript-service → `Formato aplicado` → `Job terminado`. La misma consulta en NRQL:
 
    ```sql
    SELECT timestamp, entity.name, message FROM Log WHERE trace.id = '<valor>' SINCE 1 hour ago ORDER BY timestamp
@@ -195,13 +196,13 @@ Si en el paso 3 solo aparecen los logs de snippet-service del `PUT`, el contexto
 ### Por qué no las otras (en la implementación)
 
 - **Llamar a `NewRelic` directo en el runner y el productor, sin interfaz.** Es menos código, pero sin el agente las llamadas no hacen nada y no hay forma de testear que el contexto viaje. Con `TraceContext`, el test pone un agente falso que anota y verifica comportamiento: qué campos llegaron a Redis y en qué transacción corrió el handler.
-- **Que el runner parsee el `payload` para sacar el `snippetId`.** El runner es genérico (ADR-002) y no sabe qué forma tiene cada mensaje. Los handlers sí, y son los que ponen los ids.
+- **Que el runner parsee el `payload` para sacar el `snippetId`.** El runner es genérico: lo comparten todos los streams de los dos servicios, y no sabe qué forma tiene cada mensaje. Los handlers sí, y son los que ponen los ids.
 - **Mover a la DLQ con el productor**, como antes: escribiría la traza equivocada (la del poll) en vez de la original. Ver "En qué difiere del plan".
 - **Un `RedisStreamProducerTest` con un Redis aparte.** Los tests del productor quedaron en `RedisStreamRunnerTest`, que ya levanta el contenedor. Así, el test de punta a punta (productor → Redis → runner) usa las clases de verdad y no un record armado a mano.
 
 ### Para la defensa (implementación)
 
 - **"Muéstrenme dónde viaja el id."** En `StreamProducer.publish`, la línea que suma `traceContext.outgoingFields()` al mapa del `XADD`. Del otro lado, `RedisStreamRunner.processRecord` le pasa esos campos a `inMessageTransaction`. Se ve en Redis con `XRANGE <stream> - + COUNT 1`.
-- **"¿Cómo saben que anda, si en los tests no hay New Relic?"** Los tests usan un agente falso (`RecordingTraceContext`) y Redis de verdad. Verifican que los campos lleguen al record y que el handler corra dentro de una transacción que los recibió. Además rompimos el código a propósito cuatro veces y algún test se puso en rojo en cada caso. Lo que hace el agente con esos campos solo se ve en New Relic, y lo mostramos en dev.
+- **"¿Cómo saben que anda, si en los tests no hay New Relic?"** Los tests usan un *spy* del agente (`RecordingTraceContext`, un doble que además anota cómo lo llamaron) y Redis de verdad: se dobla lo que no controlamos, el agente, y lo nuestro se usa de verdad. Verifican que los campos lleguen al record y que el handler corra dentro de una transacción que los recibió. Además rompimos el código a propósito cuatro veces y algún test se puso en rojo en cada caso. Lo que hace el agente con esos campos solo se ve en New Relic, y lo mostramos en dev.
 - **"¿Qué pasa con un mensaje que se va a la DLQ, o que reclama otro worker?"** Los dos conservan la traza: la DLQ copia todos los campos, y el reclamo pasa por el mismo `processRecord`. Los dos casos tienen test.
 - **"¿Por qué el log de 'encolado' está en un callback?"** Porque el mensaje sale recién después del commit. Si la transacción hace rollback no sale, y un log escrito antes mentiría.
