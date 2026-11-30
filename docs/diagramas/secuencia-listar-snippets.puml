@@ -1,0 +1,61 @@
+@startuml SnippetSearcher_Secuencia_Listar_Snippets
+
+title Secuencia: listar snippets con filtros, orden y paginación (historia 5)
+
+skinparam sequenceMessageAlign center
+skinparam responseMessageBelowArrow true
+skinparam maxMessageSize 260
+skinparam shadowing false
+
+autonumber
+
+actor Usuario as USER
+participant "UI web" as UI
+participant "nginx" as NGINX
+participant "snippet-service" as SNIPPET
+participant "permission-service" as PERM
+database "snippet-db" as SDB
+database "permission-db" as PDB
+
+legend right
+  |= Notación |= Significado |
+  | <b>-></b> | request sincrónico |
+  | <b>--></b> | respuesta |
+  | /api/... | path público; nginx lo quita y reenvía al servicio |
+endlegend
+
+USER -> UI : elige relación (míos, compartidos, todos),\nfiltros, orden y página
+UI -> NGINX : GET /api/snippets?relation=OWNED|SHARED|ALL&name=&language=\n&compliance=&sort=name|language|compliance&dir=&page=&size=\nAuthorization: Bearer JWT
+NGINX -> SNIPPET : GET /snippets?relation=OWNED|SHARED|ALL&...&page=&size=
+activate SNIPPET
+SNIPPET -> SNIPPET : valida JWT (JWKS, iss, aud, exp)\nobtiene sub
+SNIPPET -> PERM : GET /internal/permissions/resources?resourceType=SNIPPET\n&userId={sub}&relation={relation}\nAuthorization: Bearer JWT (propagado)
+activate PERM
+PERM -> PERM : valida JWT
+PERM -> PDB : SELECT resource_id, type FROM permission\nWHERE resource_type = SNIPPET AND user_id = {sub}\n(OWNED: type = OWNER, SHARED: type = READ, ALL: ambos)
+PDB --> PERM : filas
+PERM --> SNIPPET : 200 [{resourceId, type}]
+deactivate PERM
+
+alt no tiene ningún snippet visible
+  SNIPPET --> NGINX : 200 {items: [], page, size, total: 0}
+else hay ids
+  SNIPPET -> SDB : SELECT id, name, description, language, language_version,\nowner_id, compliance FROM snippet\nWHERE id IN (ids) AND name ILIKE {name} AND language = {language}\nAND compliance = {compliance}\nORDER BY {sort} {dir} LIMIT {size} OFFSET {page * size}
+  SDB --> SNIPPET : página de snippets
+  SNIPPET -> SDB : SELECT count(*) con los mismos filtros
+  SDB --> SNIPPET : total
+  SNIPPET -> SNIPPET : agrega relation a cada item según la respuesta\nde permission-service (type OWNER = OWNED, type READ = SHARED)
+  SNIPPET --> NGINX : 200 {items: [{id, name, language, version, author,\nrelation: OWNED | SHARED, compliance}], page, size, total}
+end
+deactivate SNIPPET
+NGINX --> UI : 200
+UI --> USER : tabla con nombre, lenguaje, autor\ny estado de compliance
+
+note over SNIPPET, SDB
+  Los filtros vacíos no se aplican. La autorización
+  la resuelve el conjunto de ids que devuelve
+  permission-service: snippet-service nunca lista
+  un snippet que no esté en ese conjunto.
+end note
+
+@enduml

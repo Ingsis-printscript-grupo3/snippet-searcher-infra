@@ -1,0 +1,81 @@
+@startuml SnippetSearcher_Secuencia_Correr_Test
+
+title Secuencia: correr un caso de prueba de un snippet (historias 6 y 9)
+
+skinparam sequenceMessageAlign center
+skinparam responseMessageBelowArrow true
+skinparam maxMessageSize 260
+skinparam shadowing false
+
+autonumber
+
+actor Usuario as USER
+participant "UI web" as UI
+participant "nginx" as NGINX
+participant "snippet-service" as SNIPPET
+participant "permission-service" as PERM
+participant "printscript-service" as PS
+collections "bucket\n(contenedor snippets)" as BUCKET
+database "snippet-db" as SDB
+
+legend right
+  |= Notación |= Significado |
+  | <b>-></b> | request sincrónico |
+  | <b>--></b> | respuesta |
+  | /api/... | path público; nginx lo quita y reenvía al servicio |
+endlegend
+
+USER -> UI : "Correr test"
+UI -> NGINX : POST /api/snippets/{id}/tests/{testId}/run\nAuthorization: Bearer JWT
+NGINX -> SNIPPET : POST /snippets/{id}/tests/{testId}/run
+activate SNIPPET
+SNIPPET -> SNIPPET : valida JWT (JWKS, iss, aud, exp)\nobtiene sub
+SNIPPET -> PERM : GET /internal/permissions/check?resourceType=SNIPPET\n&resourceId={id}&userId={sub}\nAuthorization: Bearer JWT (propagado)
+PERM --> SNIPPET : 200 {type: OWNER | READ | NONE}
+note right of PERM : correr un test exige READ;\nOWNER incluye READ
+
+alt type = NONE
+  SNIPPET --> NGINX : 404
+  NGINX --> UI : 404
+  UI --> USER : el snippet no existe
+else type = READ u OWNER
+  SNIPPET -> SDB : SELECT snippet y snippet_test\nWHERE id = {testId} AND snippet_id = {id}
+  alt el test no existe o es de otro snippet
+    SDB --> SNIPPET : vacío
+    SNIPPET --> NGINX : 404
+    NGINX --> UI : 404
+    UI --> USER : el test no existe
+  else test encontrado
+    SDB --> SNIPPET : language, language_version, content_key,\ninputs[], expected_outputs[]
+    SNIPPET -> BUCKET : GET snippets/{id}/original
+    BUCKET --> SNIPPET : 200 contenido
+    SNIPPET -> PS : POST /test {content, version, inputs[], expectedOutputs[]}\nvía LanguageClient, red interna, sin token\ntimeout del cliente 10 s
+    PS -> PS : Engine ejecuta con límite interno;\nreadInput consume inputs en orden,\nprintln emite outputs
+
+    alt responde dentro del timeout
+      PS --> SNIPPET : 200 {passed, outputs[], error?}
+      SNIPPET -> SNIPPET : status = PASSED si passed,\nFAILED si no coincide,\nERROR si hubo error de ejecución
+      SNIPPET -> SDB : UPDATE snippet_test SET status, last_output = outputs,\nlast_run_at = now() WHERE id = {testId}
+      SDB --> SNIPPET : ok
+      SNIPPET --> NGINX : 200 {status, outputs[], expectedOutputs[], error?}
+    else timeout de 10 s (p. ej. loop infinito)
+      SNIPPET -> SNIPPET : snippet-service corta la llamada
+      SNIPPET -> SDB : UPDATE snippet_test SET status = ERROR,\nlast_output = [], last_run_at = now() WHERE id = {testId}
+      SDB --> SNIPPET : ok
+      SNIPPET --> NGINX : 200 {status: ERROR, error: "timeout"}
+    end
+    NGINX --> UI : 200
+    UI --> USER : muestra resultado, outputs obtenidos\ny esperados
+  end
+end
+deactivate SNIPPET
+
+note over PS, SDB
+  printscript-service no toca el bucket ni la DB:
+  recibe el contenido en el request.
+  Historia 9 (ver el output en streaming mientras corre)
+  queda para más adelante con SSE; el Output de la
+  librería ya emite cada línea en el momento del println.
+end note
+
+@enduml
