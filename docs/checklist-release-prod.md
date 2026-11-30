@@ -24,7 +24,7 @@ Para Trini, que hace el release. Revisado el 2026-11-29 solo con `gh`, `git` y `
   |---|---|
   | `SNIPPET_DB_USER`, `SNIPPET_DB_PASSWORD`, `PERMISSION_DB_USER`, `PERMISSION_DB_PASSWORD` | Secrets del environment `prod` de infra ✅ |
   | `AUTH0_M2M_CLIENT_ID`, `AUTH0_M2M_CLIENT_SECRET` | Secrets del environment `prod` ✅ |
-  | `DOMAIN` | Secret `VM_HOST` del environment `prod` (ver el paso 1, ojo) |
+  | `DOMAIN` | Fijo en `cd.yml` desde el 2026-11-30: `grupo3-snippet-<rama>.duckdns.org`. Antes salía de `VM_HOST` |
   | `NEW_RELIC_LICENSE_KEY` | **Secret de la organización**, no del environment. infra lo ve ✅ (en dev sale del mismo lado) |
   | `AUTH0_DOMAIN`, `AUTH0_AUDIENCE` | Fijos en `cd.yml`, los mismos que en dev. Prod usa el tenant de dev ✅ |
   | `INFRA_DIR` | Fijo en `cd.yml`: `/home/azureuser/snippet-searcher-infra` |
@@ -60,7 +60,7 @@ Ejemplo concreto: el `:prod` de snippet-service es de octubre. No tiene Auth0, n
 **Quién:** quien tenga la VM.
 - Prenderla. Abrir 22, 80 y 443 en el NSG. Si la IP cambió, actualizar DuckDNS.
 - Confirmar el valor de tres secrets del environment `prod` de infra. Desde GitHub no se puede ver el valor, solo el nombre:
-  - `VM_HOST` tiene que ser **el dominio** `grupo3-snippet-prod.duckdns.org`, **no la IP**. El CD lo usa como `DOMAIN`: con una IP, nginx busca el certificado en `/etc/letsencrypt/live/<IP>/` y no arranca.
+  - `VM_HOST` puede ser la IP o el dominio: desde el 2026-11-30 solo se usa para entrar por SSH. (Antes el CD lo usaba también como `DOMAIN`; en dev era la IP, y nginx volvía atrás en cada deploy de infra sin que se notara.)
   - `VM_USER` tiene que ser `azureuser`, porque `INFRA_DIR` apunta a `/home/azureuser/...`.
   - `VM_SSH_KEY` tiene que estar autorizada en esa VM.
 
@@ -155,7 +155,7 @@ Además:
 
 ## 5. Resumen para el grupo
 
-1. ⛔ La VM de prod no responde (ni SSH ni web). Hay que prenderla o abrir el NSG, y confirmar que `VM_HOST` es el dominio y no la IP.
+1. ⛔ La VM de prod no responde (ni SSH ni web). Hay que prenderla o abrir el NSG.
 2. En la VM, antes de mergear nada: Swarm, clon de infra en `dev` y certificado de Let's Encrypt. Revisar los volúmenes viejos.
 3. Trini, ya mismo y sin esperar a la VM: PRs `dev` → `prod` en los tres servicios, con merge commit. Verificar que el `:prod` de ghcr tenga la fecha de hoy.
 4. Recién ahí mergear infra #2, que deploya sola. Verificar con `curl .../health`, `curl .../snippets` → 401, y `docker stack services` en 1/1.
