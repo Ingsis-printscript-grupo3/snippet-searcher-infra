@@ -1,7 +1,7 @@
 # ADR-020: El CD de infra espera solo a los servicios que cambiaron
 
 - **Estado**: aceptada (2026-11-30), al mergear este ADR.
-- **Implementación**: hecha en `.github/workflows/cd.yml` y `scripts/esperar-updates.sh`. **Probada en un Swarm de prueba** y **verificada en dev** el 2026-11-30 con un deploy que no cambió nada: 55 s en vez de 9 min 28 s, sin reiniciar ningún servicio (ver "Verificación"). Falta ver en dev un deploy que sí cambie un servicio, y el release a prod.
+- **Implementación**: hecha en `.github/workflows/cd.yml` y `scripts/esperar-updates.sh`. **Probada en un Swarm de prueba** y **verificada en dev** el 2026-11-30 con un deploy que no cambió nada: 55 s en vez de 9 min 28 s, sin reiniciar ningún servicio (ver "Verificación"). **En prod desde el 2026-11-30** (infra#36), y verificada ahí con un deploy que sí cambió un servicio: esperó solo a permission-service, `completed (171 s)`, y el job terminó en verde en 4 minutos.
 - **Resuelve**: el costo que ADR-019 había aceptado: "cada deploy de infra tarda unos 10 minutos, aunque no cambie nada".
 - **Respeta**: ADR-017 (el `monitor: 150s` y el rollback no se tocan), ADR-018 (el CD de cada servicio sigue igual) y ADR-008 (el control de rollbacks de `revisar-stack.sh` sigue igual).
 
@@ -161,7 +161,13 @@ Con eso quedan probados el paso de argumentos por SSH y el `sh` de Ubuntu. No se
 
 - **No reinició nada:** las tareas que corren en la VM de dev se crearon antes del deploy (snippet-service a las 13:08 UTC, permission-service a las 14:37, printscript-service a las 07:30, la UI a las 07:21 y el proxy a las 07:50), aunque cada servicio recibió su definición a las 15:21–15:22.
 - **La tabla de `revisar-stack.sh`** muestra los 10 servicios en `1/1`, y la columna "Último update" vacía.
-- **Falta en dev:** un deploy de infra que sí cambie un servicio. Ese caso está probado solo en el Swarm de prueba. Va a ser el release que lleve a prod la validación de origen de ADR-004, que cambia la definición de permission-service.
+- **En dev no se vio todavía** un deploy de infra que cambie un servicio; ese caso se vio en prod (abajo).
+
+**En prod, con el release de infra#36 (2026-11-30, run 46463226339).** Fue el primer deploy de infra con ADR-020 en el que un servicio sí cambiaba: permission-service recibió `CORS_ALLOWED_ORIGINS` (ADR-004).
+- "Cambiaron en este deploy:" listó un solo servicio. En el log sale como `***-searcher_***-service`, porque `PERMISSION_DB_USER` está cargado como secret de GitHub; se sabe que es permission-service porque en la tabla de `revisar-stack.sh` es la fila con el secret M2M, con `completed` y `CORS_ALLOWED_ORIGINS` entre sus variables.
+- Lo esperó hasta `completed (171 s)`, miró 30 s que todo el stack siguiera entero y terminó en verde. El job completo tardó 4 minutos.
+- Ningún otro servicio tuvo update: en la tabla, la columna "Último update" está vacía en las otras filas.
+
 
 El comando para mirar qué tareas siguen siendo las de antes:
 
