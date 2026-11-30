@@ -9,7 +9,7 @@ estado de cada una está al principio de su archivo.
 | 002 | Un repositorio por servicio. Está en [01-arquitectura.md](../01-arquitectura.md), sección 4 | hecha |
 | [003](003-identidad-y-autenticacion-entre-servicios.md) | Identidad de punta a punta y autenticación entre servicios | parcial |
 | [004](004-rutas-publicas-mismo-dominio-api.md) | Rutas públicas: la UI y la API en el mismo dominio, con la API bajo `/api`, y sin CORS | parcial |
-| [005](005-deploy-solo-desde-infra.md) | Un solo camino de deploy: solo el repo de infra toca las VMs | postergada |
+| [005](005-deploy-solo-desde-infra.md) | Un solo camino de deploy: solo el repo de infra toca las VMs | reemplazada por 018 |
 | [006](006-promover-la-misma-imagen.md) | De dev a prod se promueve la misma imagen, no se reconstruye | postergada |
 | [007](007-auth0-un-tenant-por-ambiente.md) | Auth0: un tenant por ambiente, y la UI lee su configuración al arrancar | postergada |
 | [008](008-docker-secrets.md) | Los secretos del stack van como Docker secrets | postergada |
@@ -22,6 +22,7 @@ estado de cada una está al principio de su archivo.
 | [015](015-traza-a-traves-de-redis.md) | La traza de New Relic cruza Redis, y el camino feliz deja logs | hecha en el código (falta verificar en New Relic tras el deploy) |
 | [016](016-alertas.md) | Alertas: qué se avisa, cómo se detecta y dónde quedan definidas | parcial (falta solo la de la DLQ) |
 | [017](017-recuperacion-automatica-restart-y-healthcheck.md) | Recuperación automática: política de restart y qué mide el healthcheck | **hecha** (salvo el punto 3, que depende de 004) |
+| [018](018-cada-repo-deploya-su-servicio.md) | Cada repo deploya solo su servicio, en dev y en prod, con la imagen fijada por digest | en PR (falta mergear, cargar los secrets de prod y verificar en las VMs) |
 
 Los ADR citan documentos de una auditoría que no está en este repo (`auditoria/01-faltantes.md`,
 `auditoria/02-arquitectura-objetivo.md` y otros). Esas referencias son al material de trabajo del
