@@ -16,7 +16,7 @@
 |---|---|
 | snippet-service, permission-service, printscript-service | En push a `dev` o `prod`, construye la imagen y la publica con dos tags, `:<rama>` y `:<sha>`. Solo en `dev`, entra por SSH a la VM y corre `docker service update --image :<sha>` sobre su servicio (`snippet-service/.github/workflows/cd.yml:55,70`; ídem en los otros dos). En `prod` solo publica: nadie deploya |
 | printscript-ui | Solo publica la imagen (`ui/.github/workflows/cd.yml`). No está en el stack, y su rama principal es `master`, no `prod` |
-| snippet-searcher-infra | En push a `dev` o `prod`, corre `docker stack deploy` del stack completo por SSH, con `cssnr/stack-deploy-action`, `TAG=<rama>` y los secrets del environment de GitHub de esa rama (`infra/.github/workflows/cd.yml`). En `origin/prod` de infra solo están `docker-stack.yml` y el README: no hay CD ni nginx |
+| snippet-searcher-infra | En push a `dev` o `prod`, corre `docker stack deploy` del stack completo por SSH, con `cssnr/stack-deploy-action`, `TAG=<rama>` y los secrets del environment de GitHub de esa rama (`infra/.github/workflows/cd.yml`). En `origin/prod` de infra solo están `docker-stack.yml` y el README: no hay CD ni nginx. **Corrección (2026-11-30):** eso vale hasta el merge de `dev` a `prod` del 29/11 (PR #2). Desde entonces `origin/prod` tiene el mismo `cd.yml` y la config de nginx, con HTTPS, que `dev` |
 
 Consecuencias de ese estado:
 - Conviven dos mecanismos.
