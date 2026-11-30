@@ -26,7 +26,7 @@ Sumando las esperas: 150 + 5 + 150 + 30 + 5 + 5 + 150 + 30 + 5 + 5 = **535 s**. 
 - **En el resumen del job**, la columna "Último update" está vacía en los 10 servicios. Si Swarm hubiera hecho un rolling update, diría `completed`.
 - **En el log**, "1 out of 1 tasks" aparece enseguida. Un reemplazo de verdad tarda lo que el healthcheck (hasta 120 s).
 
-Tampoco los secrets cambian de un deploy a otro: el nombre lleva un hash del contenido (ADR-008) y fue el mismo que en el deploy anterior.
+Tampoco los secrets cambian de un deploy a otro: el nombre lleva un hash del contenido (ADR-008), y los cuatro hashes son los mismos en los últimos 6 CD de dev (de las 07:50 a las 14:42 UTC del 2026-11-30, mirado en los logs). El texto de la imagen no se comparó campo por campo: que no cambió se deduce de que Swarm no recreó ninguna tarea, porque un texto distinto la habría recreado (ADR-018).
 
 **Entonces, ¿en qué se iban los 9 minutos?** En la CLI de Docker, no en Swarm. Con `detach: false`, `docker stack deploy` espera a cada servicio, uno detrás del otro. Para cada uno, una vez que sus tareas están corriendo, espera además su `monitor`, aunque Swarm no haya cambiado nada. El código es así, en dos repos:
 
