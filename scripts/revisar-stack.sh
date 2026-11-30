@@ -1,7 +1,8 @@
 #!/bin/sh
 # Corre en la VM: el CD lo manda por SSH despues de cada deploy. Muestra, por cada servicio del stack,
-# lo que se ve con docker service inspect, pero sin ningun valor: los Docker secrets que recibe y los
-# nombres de sus variables de entorno. Sale en el resumen del job.
+# lo que se ve con docker service inspect, pero sin ningun valor: sus replicas corriendo, el estado de
+# su ultimo update, los Docker secrets que recibe y los nombres de sus variables de entorno. Sale en
+# el resumen del job.
 #
 # Falla si:
 # - alguna variable tiene nombre de secreto (termina en PASSWORD, SECRET o LICENSE_KEY): los secretos
@@ -20,20 +21,27 @@ con_rollback=""
 
 echo "### Lo que muestra docker service inspect despues del deploy"
 echo
-echo "| Servicio | Docker secrets (nombre en Swarm → archivo en el contenedor) | Variables de entorno (solo los nombres) |"
-echo "|---|---|---|"
-for servicio in $(docker stack services "$stack" --format '{{.Name}}' | sort); do
+echo "| Servicio | Réplicas | Último update | Docker secrets (nombre en Swarm → archivo en el contenedor) | Variables de entorno (solo los nombres) |"
+echo "|---|---|---|---|---|"
+docker stack services "$stack" --format '{{.Name}} {{.Replicas}}' | sort | while read -r servicio replicas; do
     secrets=$(docker service inspect "$servicio" \
         --format '{{range .Spec.TaskTemplate.ContainerSpec.Secrets}}`{{.SecretName}}` → `{{.File.Name}}`<br>{{end}}')
     variables=$(docker service inspect "$servicio" \
         --format '{{range .Spec.TaskTemplate.ContainerSpec.Env}}{{println .}}{{end}}' | cut -d= -f1 | sort | tr '\n' ' ')
-    echo "| \`$servicio\` | ${secrets:-ninguno} | ${variables:-ninguna} |"
-    for variable in $variables; do
+    # estado y comienzo (timestamp Unix) del ultimo update; vacio si nunca se actualizo
+    update=$(docker service inspect "$servicio" \
+        --format '{{with .UpdateStatus}}{{.State}} {{with .StartedAt}}{{.Unix}}{{else}}0{{end}}{{end}}')
+    echo "| \`$servicio\` | $replicas | ${update%% *} | ${secrets:-ninguno} | ${variables:-ninguna} |"
+done
+
+# la tabla va por un pipe (otro proceso), asi que los controles se hacen en un segundo recorrido
+for servicio in $(docker stack services "$stack" --format '{{.Name}}'); do
+    for variable in $(docker service inspect "$servicio" \
+        --format '{{range .Spec.TaskTemplate.ContainerSpec.Env}}{{println .}}{{end}}' | cut -d= -f1); do
         case "$variable" in
             *PASSWORD | *SECRET | *LICENSE_KEY) en_el_env="$en_el_env $servicio:$variable" ;;
         esac
     done
-    # estado y comienzo del ultimo update del servicio; vacio si nunca se actualizo
     update=$(docker service inspect "$servicio" \
         --format '{{with .UpdateStatus}}{{.State}} {{with .StartedAt}}{{.Unix}}{{else}}0{{end}}{{end}}')
     if [ -n "$update" ]; then

@@ -79,6 +79,8 @@ jobs:
       # secrets que recibe y nombres de sus variables, nunca valores. Falla si alguna variable parece un
       # secreto, o si algun servicio hizo rollback en este deploy (el paso anterior sale en verde igual)
       - name: Revisar el stack en la VM
+        # tambien si el deploy fallo: la tabla muestra en que quedo cada servicio
+        if: always()
         env:
           DEPLOY_START: ${{ steps.secrets.outputs.DEPLOY_START }}
           VM_HOST: ${{ secrets.VM_HOST }}
