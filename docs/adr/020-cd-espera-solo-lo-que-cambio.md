@@ -63,7 +63,7 @@ Los tiempos con cambios son estimados: lo que tarda en arrancar el servicio (has
    - **Otro hash:** se espera hasta que su update termine: `completed`, o `rollback_completed` / `paused` si salió mal. A todos a la vez, cada 5 s.
    - **Servicio nuevo:** no tiene update, porque lo crea Swarm. Se espera a que pasen 30 s y tenga todas sus réplicas.
    - **Si a los 15 minutos alguno no terminó**, el paso falla y dice cuál.
-4. **Mirar 30 s que el stack siga entero.** Al final, el mismo script mira que todos los servicios (no solo los que cambiaron) tengan sus réplicas, y que ninguna tarea se reemplace en esos 30 s. Si un servicio está caído o se reinicia en bucle, el paso falla y dice cuál.
+4. **Mirar 30 s que el stack siga entero.** Al final, el mismo script mira que todos los servicios (no solo los que cambiaron) tengan sus réplicas, y que ninguna tarea se reemplace en esos 30 s. Si un servicio está caído, o se reinicia dentro de esos 30 s, el paso falla y dice cuál.
 5. **Revisar el stack en la VM** (`revisar-stack.sh`), sin cambios. Si hubo rollback, ahora ya terminó, y el job queda en rojo como antes.
 
 Además:
@@ -95,7 +95,9 @@ Además:
 - **Un script más**, `esperar-updates.sh`, y dos pasos más en el CD (la foto y la espera). Hay que entenderlo para explicar por qué el CD tarda lo que tarda.
 - **Todo deploy tarda al menos ~35 s**, por los 30 s del final.
 - **Un servicio nuevo espera 30 s más**: no tiene update que mirar, así que se espera un rato fijo y que tenga sus réplicas. Pasa en una VM nueva o al agregar un servicio al stack.
-- **Si el CD de un servicio deploya al mismo tiempo, el de infra puede quedar en rojo**: en los 30 s del final ve una tarea reemplazada, y no distingue un reinicio de un deploy. El mensaje lo dice; se vuelve a correr el job.
+- **Si el CD de un servicio deploya al mismo tiempo, el de infra puede quedar en rojo**: en los 30 s del final ve una tarea reemplazada, y no distingue un reinicio de un deploy. Lo mismo con un `docker service update --force` a mano (el que pide `revisar-stack.sh` para el proxy). El `concurrency` no lo evita: ordena solo los runs del CD de infra, no los de otros repos. El mensaje lo dice; se vuelve a correr el job.
+- **Un servicio que se cae cada más de 30 s puede pasar.** Por ejemplo, uno que arranca bien y muere al minuto: la ventana de 30 s lo agarra más o menos la mitad de las veces. Para eso están las alertas (ADR-016), no el CD.
+- **Si docker no responde en la VM, el paso falla** ("No se pudieron leer los servicios…"), en vez de leerlo como "nada cambió".
 - **El job ya no muestra el progreso de cada tarea**, como mostraba la CLI. Muestra qué servicios cambiaron, en qué estado terminó cada uno y cuánto tardó.
 - **Lo que no detecta la foto:** un cambio en la cantidad de réplicas (`Spec.Mode`) no entra en el hash, así que no se espera como un update. Hoy todo el stack es `replicas: 1`. Igual, si faltan réplicas, lo ve el paso 4.
 - **El límite de 15 minutos corta updates que no fallan solos.** Los tres servicios propios, la UI y el proxy tienen `failure_action: rollback`. Las bases, Redis, azurite y asset-service tienen el default de Swarm (`pause`): si un update suyo falla, queda `paused`, el script lo da por terminado y `revisar-stack.sh` lo marca en rojo. Pero una tarea que queda `pending` (por ejemplo, sin memoria en la VM) no cuenta como falla para Swarm: ahí lo único que corta es el límite.
@@ -133,10 +135,13 @@ Segunda ronda, con el paso 4 (los 30 s del final), en un Swarm nuevo:
 | Primer deploy | Verde | 63 s |
 | Sin cambios | Verde | 33 s |
 | Cambio real en `app` | Verde, `completed` | 63 s |
-| Servicio nuevo que se cae a los 4 s y Swarm lo levanta (en bucle) | **Rojo**: "Se reemplazaron tareas en los ultimos 30 s: snippet-searcher_roto" | 64 s |
+| Servicio nuevo que se cae a los 4 s y Swarm lo levanta (en bucle) | **Rojo**: "Cambiaron tareas en los ultimos 30 s (se reinician, o hubo otro deploy al mismo tiempo): snippet-searcher_roto" | 64 a 85 s |
 | Sin cambios, con ese servicio en bucle desde antes | **Rojo**, mismo mensaje | 34 s |
 | Sin cambios, después de borrarlo | Verde | 33 s |
-| `db` sin poder correr (0/1) y un deploy que no la toca | **Rojo**: "Servicios sin todas sus replicas: snippet-searcher_db(0/1)" | 30 s |
+| `db` sin poder correr (0/1) y un deploy que no la toca | **Rojo**: "Servicios con otra cantidad de replicas corriendo que la que piden (caidos, o en medio de otro deploy): snippet-searcher_db(0/1)" | 30 s |
+| Un `docker` falso que siempre falla | **Rojo** (sale con 1 en cuanto docker falla) | 0 s |
+
+Los mensajes de la tabla son los de la versión final del script: la segunda ronda se repitió después de la segunda review.
 
 **Cómo llegan los argumentos:** el paso del CD pasa la foto como un solo texto, y el shell de la VM lo separa en un argumento por servicio. En la prueba se hizo igual, con `sh -c "… despues $antes"`.
 
@@ -159,7 +164,7 @@ for s in snippet-service permission-service printscript-service ui proxy; do ech
 
 - **"¿Por qué el deploy de infra tardaba 9 minutos si no cambiaba nada?"** No reiniciaba nada: las tareas que corrían en dev eran de horas antes del deploy. Era la CLI de Docker: con `--detach=false` espera el `monitor` de cada servicio, uno detrás del otro, aunque Swarm no tenga nada que hacer. Son 150 s por cada uno de los tres servicios propios, 30 s por el proxy y la UI, y 5 s por el resto: 535 s, lo mismo que mide el log.
 - **"¿Y ahora cómo saben si el deploy salió bien?"** Antes del deploy se saca una foto de cada servicio. Después se espera solo a los que cambiaron, hasta que Swarm diga `completed` o `rollback_completed`. Al final se mira 30 s que todo el stack tenga sus réplicas y nada se reinicie. Recién ahí corre `revisar-stack.sh`, que falla si hubo rollback.
-- **"¿El CD les avisa si un servicio está caído aunque el deploy no lo haya tocado?"** Sí: los 30 s del final miran todo el stack, no solo lo que cambió. Lo probamos con una base que no podía correr y con un servicio que se reiniciaba en bucle: los dos dejan el job en rojo.
+- **"¿El CD les avisa si un servicio está caído aunque el deploy no lo haya tocado?"** Sí: los 30 s del final miran todo el stack, no solo lo que cambió. Lo probamos con una base que no podía correr y con un servicio que se reiniciaba cada pocos segundos: los dos dejan el job en rojo. Uno que se cae cada varios minutos puede pasar: eso lo avisan las alertas.
 - **"¿Por qué no esperan a cualquier servicio que esté en `updating`, sin foto?"** Andaría casi siempre, pero un servicio cuyo update Swarm todavía no empezó se ve igual que uno que no cambió. La foto no depende de tiempos, y deja en el log qué cambió.
 - **"¿Por qué no bajaron el `monitor`?"** Porque igual espera a todos en fila: 9 minutos pasarían a 3, no a segundos. Y el `monitor` es parte de cómo funciona el rollback (ADR-017). Si se puede bajar o no está pendiente de probar.
 - **"¿Por qué no saltean el deploy si no cambió `stack/`?"** Porque el deploy de infra también baja imágenes nuevas, crea los secrets que cambiaron en GitHub y arregla un servicio cuyo CD falló. Ahora corre siempre y, si no hay nada que hacer, tarda unos 35 s.

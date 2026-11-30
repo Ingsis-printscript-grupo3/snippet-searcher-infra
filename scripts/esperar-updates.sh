@@ -40,15 +40,17 @@ hash_de() {
         | sha256sum | cut -c1-12
 }
 
-# los servicios que no tienen corriendo todas las replicas que piden
+# los servicios que no tienen corriendo las replicas que piden: menos (caido) o mas (un reemplazo a
+# mitad de camino). Primero en una variable: si docker falla, set -e corta aca y no se lee como "todo bien"
 incompletos() {
-    docker stack services "$stack" --format '{{.Name}} {{.Replicas}}' \
-        | awk '{ split($2, r, "/"); if (r[1] != r[2]) printf " %s(%s)", $1, $2 }'
+    replicas=$(docker stack services "$stack" --format '{{.Name}} {{.Replicas}}')
+    printf '%s\n' "$replicas" | awk 'NF { split($2, r, "/"); if (r[1] != r[2]) printf " %s(%s)", $1, $2 }'
 }
 
 # las tareas que deberian estar corriendo, una por linea: si una se cae y Swarm la reemplaza, cambia
 tareas() {
-    docker stack ps "$stack" --filter desired-state=running --format '{{.Name}} {{.ID}}' | sort
+    lista=$(docker stack ps "$stack" --filter desired-state=running --format '{{.Name}} {{.ID}}')
+    printf '%s\n' "$lista" | sort
 }
 
 case "${1:-}" in
@@ -69,8 +71,14 @@ esac
 
 # 1. los que cambiaron
 inicio=$(date +%s)
+# en una variable: si docker falla, set -e corta aca. Despues del deploy el stack tiene que existir
+todos=$(servicios)
+if [ -z "$todos" ]; then
+    echo "::error::No se pudieron leer los servicios del stack $stack despues del deploy" >&2
+    exit 1
+fi
 pendientes=""
-for servicio in $(servicios); do
+for servicio in $todos; do
     case " $* " in
         *" $servicio=$(hash_de "$servicio") "*) ;;
         *) pendientes="$pendientes $servicio" ;;
@@ -117,13 +125,15 @@ sleep "$quieto"
 tareas_despues=$(tareas)
 faltan=$(incompletos)
 if [ -n "$faltan" ]; then
-    echo "::error::Servicios sin todas sus replicas:$faltan" >&2
+    echo "::error::Servicios con otra cantidad de replicas corriendo que la que piden (caidos, o en medio de otro deploy):$faltan" >&2
     exit 1
 fi
 if [ "$tareas_antes" != "$tareas_despues" ]; then
-    # las tareas nuevas, con el nombre del servicio (sin el .1 de la replica)
-    nuevas=$(printf '%s\n' "$tareas_despues" | grep -vxF "$tareas_antes" | cut -d' ' -f1 | sed 's/\.[0-9]*$//' | sort -u | tr '\n' ' ')
-    echo "::error::Se reemplazaron tareas en los ultimos $quieto s (se reinician, o hubo otro deploy al mismo tiempo): $nuevas" >&2
+    # las tareas que aparecieron o dejaron de correr, con el nombre del servicio (sin el .1 de la replica)
+    distintas=$( { printf '%s\n' "$tareas_despues" | grep -vxF "$tareas_antes" || true
+                   printf '%s\n' "$tareas_antes" | grep -vxF "$tareas_despues" || true; } \
+        | cut -d' ' -f1 | sed 's/\.[0-9]*$//' | sort -u | tr '\n' ' ')
+    echo "::error::Cambiaron tareas en los ultimos $quieto s (se reinician, o hubo otro deploy al mismo tiempo): $distintas" >&2
     exit 1
 fi
 echo "Todo el stack con sus replicas, sin reinicios en $quieto s"

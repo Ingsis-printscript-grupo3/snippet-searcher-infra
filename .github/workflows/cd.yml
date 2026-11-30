@@ -11,8 +11,9 @@ jobs:
     # el paso que espera los updates se corta solo a los 15 minutos (esperar-updates.sh). Esto es por
     # si otra cosa se cuelga: el job se corta aca y no a las 6 horas
     timeout-minutes: 20
-    # un deploy por ambiente a la vez, sin cortar el que esta corriendo: la foto de un deploy tiene que
-    # sacarse despues de que termino el anterior (ADR-020)
+    # un deploy de infra por ambiente a la vez, sin cortar el que esta corriendo: la foto de un deploy
+    # tiene que sacarse despues de que termino el anterior (ADR-020). No ordena contra el CD de los
+    # servicios, que son de otros repos
     concurrency:
       group: cd-${{ github.ref_name }}
       cancel-in-progress: false
