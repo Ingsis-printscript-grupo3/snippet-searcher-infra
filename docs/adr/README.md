@@ -22,7 +22,7 @@ estado de cada una está al principio de su archivo.
 | [015](015-traza-a-traves-de-redis.md) | La traza de New Relic cruza Redis, y el camino feliz deja logs | hecha en el código (falta verificar en New Relic tras el deploy) |
 | [016](016-alertas.md) | Alertas: qué se avisa, cómo se detecta y dónde quedan definidas | parcial (falta solo la de la DLQ) |
 | [017](017-recuperacion-automatica-restart-y-healthcheck.md) | Recuperación automática: política de restart y qué mide el healthcheck | **hecha** (salvo el punto 3, que depende de 004) |
-| [018](018-cada-repo-deploya-su-servicio.md) | Cada repo deploya solo su servicio, en dev y en prod, con la imagen fijada por digest | **hecha y verificada en dev** (falta el primer deploy a prod y proteger `prod` en printscript-service y printscript-ui) |
+| [018](018-cada-repo-deploya-su-servicio.md) | Cada repo deploya solo su servicio, en dev y en prod, con la imagen fijada por digest | **hecha y verificada en dev** (falta el primer deploy a prod y proteger `prod` en tres repos) |
 
 Los ADR citan documentos de una auditoría que no está en este repo (`auditoria/01-faltantes.md`,
 `auditoria/02-arquitectura-objetivo.md` y otros). Esas referencias son al material de trabajo del
