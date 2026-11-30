@@ -92,6 +92,8 @@ stack/
 - **La lista de archivos vive en el CD.** El CI la controla contra `stack/`, pero no controla el orden más allá de que `base.yml` vaya primero.
 - **El primer deploy reinicia una vez asset-service y azurite**, aunque la imagen sea la misma: el texto de la imagen pasa de `:latest@sha256:…` a `:main.18@sha256:…` y `:3.38.0@sha256:…`, y Swarm compara el texto (ADR-018). Son unos segundos de corte del bucket.
 - **Subir la versión de asset-service o de azurite es a mano**: cambiar tag y digest en `asset-service.yml`.
+- **Cada deploy de infra tarda unos 10 minutos, aunque no cambie nada** (también un merge de solo docs). Con `detach: false`, la CLI espera el `monitor` de cada servicio, cambie o no: 150 s por cada uno de los tres servicios Java. Medido en dev: 9 min (07:50 → 07:59) y 11 min (13:03 → 13:14) el 2026-11-30. Es el precio de saber, antes de revisar, en qué quedó cada servicio. El `timeout-minutes: 20` del job deja margen.
+- **Los ADR anteriores citan `docker-stack.yml` con números de línea y anchors** (`x-newrelic`, `x-app-deploy`, `x-db-deploy`): ADR-004, 005, 010, 011, 015, 016 y 017. Describen el archivo que había cuando se escribieron y no se reescriben. Hoy esos bloques están en el `stack/<servicio>.yml` de cada servicio, y la config de New Relic en `newrelic/newrelic.yml` (ADR-008).
 - **Un Vite local apuntando a la API de dev deja de pasar CORS** si manda el `Origin` `http://localhost:5173`. El uso local normal (todo contra el compose) no cambia: ahí el default de CORS sigue siendo `localhost:5173`.
 
 **Qué cambió en el código**
