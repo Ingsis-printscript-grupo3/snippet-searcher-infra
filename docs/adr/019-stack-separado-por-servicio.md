@@ -1,7 +1,7 @@
 # ADR-019: El stack está separado en una base y un archivo por servicio
 
 - **Estado**: aceptada (2026-11-30), al mergear este ADR.
-- **Implementación**: hecha en `stack/` y en el CD de infra. **Verificada en dev** el 2026-11-30 (ver "Verificación"). Falta el release a prod.
+- **Implementación**: hecha en `stack/` y en el CD de infra. **Verificada en dev** el 2026-11-30 (ver "Verificación"). **En prod desde el 2026-11-30** (infra#30, 13:50 UTC): el CD salió en verde y dejó los 10 servicios en `1/1`, sin rollbacks.
 - **Resuelve**: la corrección que la cátedra les hizo a otros grupos: "el docker stack debería estar modularizado y separado por servicio".
 - **Va junto con**: ADR-008 (Docker secrets), que se implementa en el mismo cambio: cada archivo declara los secretos de su servicio.
 - **Respeta**: ADR-018 (cada repo deploya solo su servicio con `docker service update`).
