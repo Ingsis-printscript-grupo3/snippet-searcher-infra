@@ -1,26 +1,12 @@
 #!/bin/sh
-# Corre en la VM: el CD lo manda por SSH dos veces, antes y despues de docker stack deploy (ADR-020).
-# Espera solo a los servicios que este deploy cambio, y a todos juntos, no uno detras del otro.
+# Corre en la VM: el CD lo manda por SSH antes y despues de docker stack deploy (ADR-020).
+# Espera solo a los servicios que el deploy cambio, y a todos juntos.
 #
-#   sh esperar-updates.sh antes
-#       Imprime una linea "servicio=hash" por servicio del stack. El hash es de la plantilla de sus
-#       tareas (imagen, variables, secrets, recursos...) y de sus puertos: lo que Swarm compara para
-#       decidir si recrea una tarea.
+# "antes" imprime una linea servicio=hash por servicio.
+# "despues", con esos hashes, espera a los que cambiaron y al final mira unos segundos que el
+# stack siga quieto. Sale con 1 si alguno no termina a tiempo.
 #
-#   sh esperar-updates.sh despues servicio=hash servicio=hash ...
-#       Con lo que imprimio "antes":
-#       1. Un servicio con el mismo hash no cambio: Swarm no le toca las tareas y no hay nada que
-#          esperar. Uno con otro hash, o nuevo, se espera hasta que su update termine: completed, o
-#          rollback_completed / paused si salio mal (eso lo marca despues revisar-stack.sh).
-#       2. Al final, mira $QUIETO segundos que todo el stack tenga sus replicas y que ninguna tarea
-#          cambie. Falla si un servicio esta caido o se esta reiniciando, aunque este deploy no lo
-#          haya tocado.
-#
-# Por que no alcanza con docker stack deploy --detach=false: la CLI espera el monitor de cada servicio
-# (150 s en los servicios propios), uno detras del otro, aunque el servicio no haya cambiado.
-#
-# Sale con 1 si algun servicio no termino en $LIMITE segundos, o si el stack no quedo entero y quieto.
-# GRACIA, LIMITE y QUIETO son para probar a mano: el CD no los pasa (las variables no viajan por ssh).
+# GRACIA, LIMITE y QUIETO son para probar a mano: el CD no los pasa
 
 set -eu
 stack=snippet-searcher

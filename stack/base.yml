@@ -1,10 +1,6 @@
-# lo que comparten todos los servicios y no es de ninguno: la red y la config de New Relic.
-# El stack completo es este archivo mas uno por servicio (ADR-019):
-#
-#   docker stack deploy -c stack/base.yml -c stack/proxy.yml -c stack/ui.yml ... snippet-searcher
-#
-# Va siempre primero: las rutas relativas (los file: de los secrets) se resuelven desde la carpeta
-# del primer archivo, y la red y el secret de New Relic los usan los demas.
+# lo que comparten todos los servicios: la red y la config de New Relic.
+# El stack completo es este archivo mas uno por servicio (ADR-019), y va siempre primero: las
+# rutas relativas de los secrets se resuelven desde la carpeta del primer archivo.
 
 # overlay: la red de Swarm. Los servicios se encuentran por nombre, igual que en el compose
 networks:
@@ -12,10 +8,8 @@ networks:
     driver: overlay
 
 secrets:
-  # la config del agente de New Relic, con la license key adentro (ADR-008). El CD la arma a partir
-  # de newrelic/newrelic.yml y la escribe en secrets/; cada servicio instrumentado la monta encima
-  # del newrelic.yml de su imagen. Un secret de Swarm no se puede editar: el nombre lleva un hash del
-  # contenido, asi que si cambia la key o la config se crea uno nuevo y Swarm reinicia a los que lo usan
+  # la config del agente con la license key adentro (ADR-008). El nombre lleva un hash del
+  # contenido: si cambia, Swarm crea un secret nuevo y reinicia a los servicios que lo usan
   newrelic_config:
     name: newrelic_config_${NEWRELIC_CONFIG_HASH:?falta NEWRELIC_CONFIG_HASH}
     file: ../secrets/newrelic.yml
