@@ -180,7 +180,7 @@ Relevados el 2026-11-29.
 
 Ejemplo: el snippet es `let n: string = readInput("Nombre?"); println("Hola " + n);`.
 1. El usuario aprieta Run. La UI manda `inputs: []`. El programa se frena en el `readInput` y la respuesta dice `waitingForInput: true, inputPrompt: "Nombre?"`.
-2. El usuario escribe "Feli". La UI manda `inputs: ["Feli"]`, se re-ejecuta desde el principio, y la respuesta trae `outputs: ["Hola Feli"]` y `waitingForInput: false`.
+2. El usuario escribe "Ana". La UI manda `inputs: ["Ana"]`, se re-ejecuta desde el principio, y la respuesta trae `outputs: ["Hola Ana"]` y `waitingForInput: false`.
 
 - **printscript-service, `POST /executions`** (el mismo de siempre, no `/executions/stream`):
   - La respuesta suma `waitingForInput` (booleano) e `inputPrompt` (el texto del `readInput`, que puede ser `""`; por eso hay un booleano aparte).

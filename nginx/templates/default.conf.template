@@ -1,18 +1,12 @@
-# El reverse proxy del sistema (nginx): la unica puerta de entrada
-# Reparte por ruta a los servicios de la red interna
-# Se monta en el contenedor nginx del docker-stack.yml.
-
+# El reverse proxy del sistema: la unica puerta de entrada, reparte por ruta a los servicios de
+# la red interna.
 # Es un template, no un .conf: la imagen de nginx reemplaza ${DOMAIN} al arrancar y escribe el
-# resultado en /etc/nginx/conf.d/default.conf. Solo toca las variables que existen en el entorno
-# del contenedor, asi que $host, $request_uri y las nuestras quedan intactas.
-# Gracias a eso el mismo archivo sirve en dev y en prod, cada uno con su dominio y su certificado.
+# resultado en /etc/nginx/conf.d/default.conf, asi el mismo archivo sirve en dev y en prod.
 
-# Validacion de origen (ADR-004). La UI y la API comparten dominio, asi que ninguna pagina de otro
-# origen tiene por que pedirle nada a este. Si el pedido trae un Origin, tiene que ser el nuestro;
-# si no trae (curl, Postman, navegar, un GET del mismo origen), pasa. No se agrega
-# Access-Control-Allow-Origin: eso da permiso en vez de quitarlo, y Spring ya lo pone cuando
-# corresponde; con los dos, la respuesta saldria con el header repetido y el navegador la descarta.
-# El map va aca y no dentro del server porque nginx solo lo acepta en el contexto http
+# Validacion de origen (ADR-004). UI y API comparten dominio, asi que un pedido con Origin tiene
+# que traer el nuestro; si no trae (curl, navegar, un GET del mismo origen), pasa. No se agrega
+# Access-Control-Allow-Origin: eso da permiso en vez de quitarlo, y Spring ya lo pone.
+# El map va aca porque nginx solo lo acepta en el contexto http
 map $http_origin $origen_ajeno {
     default             1;
     ""                  0;
@@ -49,9 +43,8 @@ server {
     # El DNS interno de Docker para traducir nombres de servicio a IP
     resolver 127.0.0.11 valid=10s ipv6=off;
 
-    # Valen para todos los location de abajo. El servicio de atras necesita saber con que nombre
-    # y con que esquema entro el pedido de verdad; sin esto ve siempre http y el nombre interno,
-    # y los redirects de Auth0 salen mal.
+    # el servicio de atras necesita saber con que nombre y esquema entro el pedido; sin esto ve
+    # siempre http y el nombre interno, y los redirects de Auth0 salen mal
     proxy_set_header Host $host;
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -60,9 +53,8 @@ server {
     # un snippet se puede subir como archivo y el default de nginx es 1m
     client_max_body_size 10m;
 
-    # corta antes de llegar a los servicios lo que viene de otra pagina (el map de arriba). Va en el
-    # server y no en cada location, asi un location nuevo queda cubierto solo. Un if con return es
-    # el uso de if que nginx garantiza
+    # corta lo que viene de otra pagina (el map de arriba). Va en el server y no en cada location,
+    # asi un location nuevo queda cubierto solo
     if ($origen_ajeno) {
         return 403;
     }
@@ -87,9 +79,8 @@ server {
         set $snippet_filetypes http://snippet-service:8080;
         proxy_pass $snippet_filetypes$request_uri;
     }
-    # Solo /rules/<algo> va al back: /rules/formatting y /rules/linting son endpoints, pero /rules
-    # es una pantalla de la UI. No alcanza con "location /rules/", porque nginx redirige /rules a
-    # /rules/ con un 301 y ahi la pantalla terminaba pidiendosela al backend, que responde 401
+    # solo /rules/<algo> va al back: /rules es una pantalla de la UI. No alcanza "location /rules/",
+    # porque nginx redirige /rules a /rules/ con un 301 y la pantalla terminaba pidiendosela al back
     location ~ ^/rules/.+ {
         set $snippet_rules http://snippet-service:8080;
         proxy_pass $snippet_rules$request_uri;

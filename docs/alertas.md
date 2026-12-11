@@ -145,9 +145,16 @@ porcentaje alto. Un 10% sostenido cinco minutos es algo que está realmente mal.
 Es la única de las cinco que avisa de un sistema que **está arriba pero responde mal**. Las otras
 cuatro detectan ausencias; esta detecta fallas.
 
-**Cómo probarla:** `scripts/generar-trafico.ps1 -Alerta` manda 8 minutos de pedidos con 50% de
-errores (401, 400 y 422) contra snippet-service. Qué mirar mientras corre está en
-[`demo-new-relic.md`](demo-new-relic.md). Todavía no se corrió para confirmar que dispara.
+**Cómo probarla:** mandar pedidos sin token contra snippet-service durante más de cinco minutos,
+para que la tasa de errores pase el 10%. Desde Git Bash:
+
+```bash
+BASE=https://grupo3-snippet-dev.duckdns.org
+for i in $(seq 1 700); do curl -s -o /dev/null "$BASE/snippets"; sleep 0.5; done
+```
+
+El agente de Java no cuenta el 404 como error, pero sí el 401. Todavía no se corrió para confirmar
+que dispara.
 
 ## Lo que se probó, y cuánto tardó
 

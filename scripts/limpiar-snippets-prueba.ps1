@@ -1,19 +1,11 @@
-# Deja al usuario de prueba con pocos snippets, para que "Renders the first snippets" (home.cy.ts) no falle:
-# ese test pide entre 1 y 9 filas, y la tabla muestra 10 por pagina.
+# Existe por un solo motivo: el test de Cypress "Renders the first snippets" (home.cy.ts) pide que
+# el usuario de prueba tenga entre 1 y 9 snippets, y la tabla muestra 10 por pagina.
+# Borra con DELETE /snippets/{id}, el mismo que usa la UI, y solo los del usuario (relation=OWNED).
 #
-# Borra con DELETE /snippets/{id}, el mismo que usa la UI: asi se limpian tambien los permisos y el bucket.
-# Solo toca los snippets que son DEL usuario (relation=OWNED), no los que le compartieron.
-#
-# Uso:
-#   1. Entra a la app con el usuario de prueba. En las DevTools (F12) > Console:
-#        localStorage.getItem('authAccessToken')
-#      y copia el valor (sin comillas).
-#   2. Primero mira que borraria (no borra nada):
-#        .\limpiar-snippets-prueba.ps1 -BaseUrl https://TU-DOMINIO
-#   3. Si esta bien, borra de verdad:
-#        .\limpiar-snippets-prueba.ps1 -BaseUrl https://TU-DOMINIO -Apply
-#
-# En local, -BaseUrl http://localhost:8080 (snippet-service directo).
+# El token sale de la consola del navegador: localStorage.getItem('authAccessToken')
+# Para ver que borraria, sin borrar:
+#   .\limpiar-snippets-prueba.ps1 -BaseUrl https://TU-DOMINIO
+# Para borrar de verdad, agregarle -Apply
 param(
     [Parameter(Mandatory = $true)] [string] $BaseUrl,
     [int] $Keep = 2,

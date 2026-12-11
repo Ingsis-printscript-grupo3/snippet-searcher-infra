@@ -21,23 +21,7 @@ Convenciones:
 - Lo que no pide la cátedra y agrega el equipo (paginación, largo mínimo de búsqueda, timeouts, cantidad de reintentos, tiempos de respuesta) se marca **(decisión del equipo)**. Los códigos HTTP concretos también son decisión del equipo, y no se marcan uno por uno.
 - Estimación en story points con la serie de Fibonacci (1, 2, 3, 5, 8, 13). La referencia es: 1 punto equivale a un endpoint CRUD simple sin llamadas a otros servicios.
 
-## 2. Glosario
-
-| Término | Definición |
-|---|---|
-| Snippet | Fragmento de código con nombre, descripción, lenguaje y versión del lenguaje. La metadata vive en snippet-db (tabla `snippet`). El texto vive en el bucket: `{snippetId}/original` es lo que subió el usuario y nunca se sobrescribe por formatear; `{snippetId}/formatted`, si existe, es la versión formateada al día con el contenido y las reglas actuales del owner. |
-| Owner | Usuario que creó el snippet. Tiene permiso `OWNER` en permission-service: puede editar, borrar, compartir y gestionar los tests. Las reglas de lint y formato que se aplican a un snippet son las de su owner. |
-| Compartido | Snippet sobre el que el usuario tiene permiso `READ` porque el owner se lo compartió. Puede verlo, descargarlo y correr sus tests, pero no modificarlo. |
-| Test | Caso de prueba de un snippet (tabla `snippet_test`): una lista ordenada de inputs (se consumen en el orden en que el programa los pide con `readInput`) y una lista ordenada de outputs esperados (en el orden en que se llama a `println`). Estado: `PENDING`, `PASSED`, `FAILED` o `ERROR`. |
-| Regla de lint | Regla predeterminada del linter de PrintScript que se puede prender o apagar por usuario y a veces tiene valor, por ejemplo `identifier_format` (camel case o snake case), `mandatory-variable-or-literal-in-println` o `mandatory-variable-or-literal-in-readInput` (solo 1.1). |
-| Regla de formato | Regla predeterminada del formatter de PrintScript, booleana o con valor entero, por ejemplo `enforce-spacing-around-equals`, `line-breaks-after-println` (0 a 2) o `indent-inside-if` (mayor o igual a 0). |
-| Override de regla | Configuración de un usuario que difiere del default (tabla `rule_config`). Los defaults los provee el servicio de lenguaje. |
-| Compliance | Estado del snippet respecto de las reglas de lint de su owner. Solo lo cambia el lint (formatear no lo toca). `PENDING`: todavía no se evaluó con la configuración o versión actual. `COMPLIANT`: no tiene violaciones. `NON_COMPLIANT`: tiene al menos una violación, guardada en `lint_violation` con regla, mensaje, línea y columna. Un snippet que resulta inválido para el parser (por ejemplo, al re-evaluarlo con una versión nueva del motor) también queda `NON_COMPLIANT`, con una violación cuya regla es el tipo de error (`Lexical`, `Syntax` o `Semantic`). `FAILED`: la evaluación no se pudo completar después de agotar los reintentos (3 entregas, decisión del equipo). No indica que el código esté mal, sino que no se pudo evaluar. |
-| Job masivo | Proceso asincrónico que aplica una operación (LINT, FORMAT, TEST o REEVALUATE) a muchos snippets. Lo registran `bulk_job` (total, done, failed, status `RUNNING` o `DONE`) y `bulk_job_item` (un ítem por snippet) y se ejecuta con Redis Streams consumidos por printscript-service. Quien lo dispara recibe 202 con un `jobId` al instante: el reparto del trabajo también es asincrónico. Solo el usuario que lanzó un job puede consultarlo; los jobs REEVALUATE son del sistema y no se consultan por API. |
-| Versión del lenguaje | Versión de PrintScript con la que está escrito el snippet: `1.0` o `1.1`. La 1.1 agrega `if`/`else`, `const`, `boolean`, `readInput` y `readEnv`. |
-| Versión del motor | Versión de la librería printscript que usa printscript-service (`engineVersion`, por ejemplo `1.1.0`). Cada snippet guarda en `evaluated_with` la versión del motor con la que se evaluó por última vez, tomada del resultado de la evaluación; `GET /api/snippets/{id}` la informa como `evaluatedWith`. |
-
-## 3. User stories de la cátedra
+## 2. User stories de la cátedra
 
 ### Historia 1: Crear un nuevo snippet mediante archivo
 
@@ -1052,7 +1036,7 @@ Escenario: snippet sin tests
 
 **Estimación:** 5 puntos. Usa el mismo esquema de streams de las historias 12 y 15. Lo específico es disparar desde el update y descartar resultados viejos por snippetVersion.
 
-## 4. Historias técnicas y habilitadoras (agregadas por el equipo)
+## 3. Historias técnicas y habilitadoras (agregadas por el equipo)
 
 > **Estas historias no están en la lista de la cátedra.** Las agrega el equipo porque la consigna las exige (autenticación y re-evaluación con cada versión nueva del parser) o porque sin ellas las historias de la cátedra no funcionan o no se pueden entregar (búsqueda de usuarios, borrado, librería publicada, entorno local, CI).
 
@@ -1302,7 +1286,7 @@ Escenario: infra
 **Prioridad:** Must. **Estado:** Entregable 1: diseño.
 **Estimación:** 5 puntos. Son pipelines similares en cinco repos, pero suman los tests de integración o de contrato entre servicios, la publicación de imágenes y las credenciales para GitHub Packages.
 
-## 5. Resumen de prioridades y estimaciones
+## 4. Resumen de prioridades y estimaciones
 
 | # | Historia | Prioridad | Estado | Puntos |
 |---|---|---|---|---|
@@ -1330,7 +1314,7 @@ Escenario: infra
 | T6 | Entorno local con docker-compose | Must | Entregable 1: diseño | 5 |
 | T7 | CI por repo | Must | Entregable 1: diseño | 5 |
 
-## 6. Trazabilidad
+## 5. Trazabilidad
 
 | Historia | Endpoint(s) | Diagrama de secuencia |
 |---|---|---|
