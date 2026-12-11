@@ -1,22 +1,13 @@
 #!/bin/sh
-# Corre en la VM: el CD lo manda por SSH despues de cada deploy. Muestra, por cada servicio del stack,
-# lo que se ve con docker service inspect, pero sin ningun valor: sus replicas corriendo, el estado de
-# su ultimo update, los Docker secrets que recibe y los nombres de sus variables de entorno. Sale en
-# el resumen del job.
+# Corre en la VM: el CD lo manda por SSH despues de cada deploy. Por cada servicio muestra sus
+# replicas, el estado de su ultimo update, sus Docker secrets y los nombres de sus variables,
+# nunca los valores. Sale en el resumen del job.
 #
-# Falla si:
-# - alguna variable tiene nombre de secreto (termina en PASSWORD, SECRET o LICENSE_KEY): los secretos
-#   van como Docker secrets, nunca en el environment (ADR-008);
-# - algun servicio volvio a la version anterior (rollback) en un update que empezo despues de $1, un
-#   timestamp Unix. docker stack deploy sale con 0 aunque haya habido rollback, igual que
-#   docker service update (ADR-018), asi que hay que preguntarle a cada servicio.
+# Falla si una variable tiene nombre de secreto (PASSWORD, SECRET, LICENSE_KEY) (ADR-008), o si
+# algun servicio hizo rollback en un update posterior a $1, un timestamp Unix (ADR-018).
+# Avisa sin fallar si nginx no rechaza un Origin ajeno (ADR-004).
 #
-# Avisa, sin fallar, si nginx no rechaza un Origin ajeno (ADR-004). El template se monta desde el
-# clon de la VM y el deploy no lo actualiza: hace falta git pull en el clon y
-# docker service update --force del proxy. No falla porque el CD corre antes de que alguien pueda
-# hacer ese paso.
-#
-# Tambien se puede correr a mano en la VM: sh scripts/revisar-stack.sh [desde]
+# A mano en la VM: sh scripts/revisar-stack.sh [desde]
 
 set -eu
 stack=snippet-searcher

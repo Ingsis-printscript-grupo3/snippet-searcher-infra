@@ -8,25 +8,19 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    # el paso que espera los updates se corta solo a los 15 minutos (esperar-updates.sh). Esto es por
-    # si otra cosa se cuelga: el job se corta aca y no a las 6 horas
+    # corte por si algo se cuelga: esperar-updates.sh ya tiene su propio limite
     timeout-minutes: 20
-    # un deploy de infra por ambiente a la vez, sin cortar el que esta corriendo: la foto de un deploy
-    # tiene que sacarse despues de que termino el anterior (ADR-020). No ordena contra el CD de los
-    # servicios, que son de otros repos
+    # un deploy de infra por ambiente a la vez, sin cortar el que esta corriendo (ADR-020)
     concurrency:
       group: cd-${{ github.ref_name }}
       cancel-in-progress: false
-    # el environment de GitHub se llama igual que la rama: dev y prod tienen los mismos secrets con valores distintos
+    # el environment de GitHub se llama igual que la rama: mismos secrets, valores distintos
     environment: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
 
-      # los secretos de la aplicacion pasan por el runner una sola vez: este paso los escribe en
-      # secrets/ (que esta en .gitignore) y el deploy los carga en Swarm como Docker secrets (ADR-008).
-      # No vuelven a aparecer en ningun env: ni en el del deploy ni en el de los contenedores.
-      # Lo unico que sale de aca es un hash corto de cada archivo, para el nombre del secret: un secret
-      # de Swarm no se puede editar, asi que un valor nuevo tiene que ser un secret nuevo
+      # los secretos pasan por el runner una sola vez: se escriben en secrets/ (gitignored) y el
+      # deploy los carga como Docker secrets (ADR-008). De aca solo sale un hash de cada archivo
       - name: Escribir los secretos en archivos
         id: secrets
         env:
@@ -36,12 +30,10 @@ jobs:
           NEW_RELIC_LICENSE_KEY: ${{ secrets.NEW_RELIC_LICENSE_KEY }}
         run: |
           ./scripts/escribir-secrets.sh >> "$GITHUB_OUTPUT"
-          # desde cuando mirar rollbacks despues del deploy. 60 s antes, por si el reloj del runner y
-          # el de la VM no coinciden del todo
+          # desde cuando mirar rollbacks. 60 s antes, por si los relojes no coinciden
           echo "DEPLOY_START=$(( $(date +%s) - 60 ))" >> "$GITHUB_OUTPUT"
 
-      # la llave para entrar a la VM desde los pasos que no son la action (la action la recibe aparte).
-      # always: "Revisar el stack" corre aunque falle algo antes, y necesita la llave
+      # la llave para los pasos que no son la action. always: "Revisar el stack" corre aunque algo falle
       - name: Preparar SSH
         if: always()
         env:
@@ -51,8 +43,7 @@ jobs:
           printf '%s\n' "$VM_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
 
-      # una foto de cada servicio antes del deploy: un hash de lo que Swarm compara para decidir si
-      # recrea sus tareas. Con eso, despues del deploy se espera solo a los que cambiaron (ADR-020)
+      # un hash por servicio antes del deploy, para despues esperar solo a los que cambiaron (ADR-020)
       - name: Foto de los servicios antes del deploy
         env:
           VM_HOST: ${{ secrets.VM_HOST }}
@@ -63,14 +54,8 @@ jobs:
             > "$RUNNER_TEMP/antes.txt"
           cat "$RUNNER_TEMP/antes.txt"
 
-      # entra por SSH a la VM y corre docker stack deploy contra su Swarm, con el stack armado por
-      # archivos: la base primero y despues uno por servicio (ADR-019). resolve_image (por default
-      # always) hace que Swarm vuelva a preguntarle a ghcr por el tag: si cambio la imagen, la baja.
-      # detach true: manda los cambios y vuelve. Con detach false la CLI esperaba el monitor de cada
-      # servicio (150 s los propios), uno detras del otro, aunque no hubiera cambiado nada: 9 minutos
-      # por deploy (ADR-020). La espera la hace el paso siguiente, solo donde hace falta.
-      # Si Swarm tuvo que volver a la version anterior, el deploy igual sale en verde: lo mira
-      # "Revisar el stack en la VM"
+      # docker stack deploy por SSH: la base primero y despues uno por servicio
+      # detach true porque la espera la hace el paso siguiente, solo donde hace falta
       - name: Deploy stack
         uses: cssnr/stack-deploy-action@v1
         with:
@@ -91,14 +76,11 @@ jobs:
         # solo configuracion: ningun valor de aca es secreto
         env:
           TAG: ${{ github.ref_name }}
-          # la config de nginx se monta desde el repo clonado en la VM, en la misma ruta en dev y prod
+          # la config de nginx se monta desde el repo clonado en la VMd
           INFRA_DIR: /home/azureuser/snippet-searcher-infra
-          # el dominio del ambiente: nginx lo usa en el server_name y en la ruta del certificado, y
-          # los dos servicios en CORS. Es publico y sale de la rama, con la convencion de los dos dominios.
-          # No sale de VM_HOST: ese secret es para entrar por SSH y puede ser la IP
+          # el dominio del ambiente, publico. Sale de la rama y no de VM_HOST, que puede ser la IP
           DOMAIN: grupo3-snippet-${{ github.ref_name }}.duckdns.org
-          # los usuarios de las bases y el client id de Auth0 no son secretos (ADR-008), pero ya estaban
-          # cargados como secrets de GitHub
+          # no son secretos pero ya estaban cargados como secrets de GitHub
           SNIPPET_DB_USER: ${{ secrets.SNIPPET_DB_USER }}
           PERMISSION_DB_USER: ${{ secrets.PERMISSION_DB_USER }}
           AUTH0_M2M_CLIENT_ID: ${{ secrets.AUTH0_M2M_CLIENT_ID }}
@@ -108,28 +90,21 @@ jobs:
           AUTH0_M2M_CLIENT_SECRET_HASH: ${{ steps.secrets.outputs.AUTH0_M2M_CLIENT_SECRET_HASH }}
           NEWRELIC_CONFIG_HASH: ${{ steps.secrets.outputs.NEWRELIC_CONFIG_HASH }}
 
-      # espera, a todos a la vez, a los servicios que este deploy cambio, hasta que Swarm termine su
-      # update (o su rollback). Los que no cambiaron no se esperan: Swarm no les toca las tareas.
-      # Al final mira 30 s que todo el stack este entero y quieto: falla si un servicio esta caido o
-      # se reinicia, aunque este deploy no lo haya tocado.
-      # Va antes de revisar el stack: un update todavia en curso no figura como rollback
+      # espera a los servicios que este deploy cambio, todos a la vez, y al final mira 30 s que el
+      # stack este entero y quieto. Va antes de revisar: un update en curso no figura como rollback
       - name: Esperar a los servicios que cambiaron
         env:
           VM_HOST: ${{ secrets.VM_HOST }}
           VM_USER: ${{ secrets.VM_USER }}
         run: |
-          # antes.txt tiene una linea servicio=hash por servicio (vacio si el stack todavia no existia: se
-          # espera a todos). ssh le pasa la linea de comando al shell de la VM, que la separa por espacios:
-          # cada servicio=hash llega como un argumento
+          # antes.txt trae una linea servicio=hash por servicio; el shell de la VM las recibe como argumentos
           antes=$(tr '\n' ' ' < "$RUNNER_TEMP/antes.txt")
-          # ServerAliveInterval: mientras espera un update (hasta 120 s de arranque mas 150 s de monitor)
-          # el script no imprime nada, y una conexion callada puede cortarse en el medio
+          # ServerAliveInterval: el script no imprime nada mientras espera y la conexion callada se corta
           ssh -o StrictHostKeyChecking=no -o ServerAliveInterval=30 -i ~/.ssh/deploy_key "$VM_USER@$VM_HOST" sh -s -- despues "$antes" \
             < scripts/esperar-updates.sh
 
-      # lo que muestra un docker service inspect de cada servicio despues del deploy: nombres de los
-      # secrets que recibe y nombres de sus variables, nunca valores. Falla si alguna variable parece un
-      # secreto, o si algun servicio hizo rollback en este deploy (el paso anterior sale en verde igual)
+      # tabla de secrets y nombres de variables, nunca valores. Falla si una variable parece un
+      # secreto, o si algun servicio hizo rollback en este deploy
       - name: Revisar el stack en la VM
         # tambien si el deploy fallo: la tabla muestra en que quedo cada servicio
         if: always()

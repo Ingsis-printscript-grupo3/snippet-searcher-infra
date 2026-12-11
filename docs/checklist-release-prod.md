@@ -1,10 +1,10 @@
 # Checklist del release a prod
 
-Para Trini, que hace el release. Revisado el 2026-11-29 solo con `gh`, `git` y `curl`: no se mergeó, no se corrió ni se cambió nada.
+Para quien hace el release. Revisado el 2026-11-29 solo con `gh`, `git` y `curl`: no se mergeó, no se corrió ni se cambió nada.
 
 **En una línea:** el código está listo y sin conflictos. Lo que bloquea es la **VM de prod**: hoy no responde. Los releases de los tres servicios (paso 3) se pueden hacer **ya**, en paralelo con la VM. Infra #2 va al final, cuando la VM esté lista. La UI va después, en otro release.
 
-**"Quien tenga la VM"** = quien tenga acceso a Azure y SSH a la VM de prod. Trini ya hizo este mismo procedimiento en dev (nginx, HTTPS y la sección "Levantar una VM nueva" del README son suyos).
+**"Quien tenga la VM"** = quien tenga acceso a Azure y SSH a la VM de prod. El mismo procedimiento ya se hizo en dev: nginx, HTTPS y la sección "Levantar una VM nueva" del README.
 
 ---
 
@@ -81,7 +81,7 @@ Ejemplo concreto: el `:prod` de snippet-service es de octubre. No tiene Auth0, n
 **Cómo se verifica:** `ls /etc/letsencrypt/live/grupo3-snippet-prod.duckdns.org/` muestra `fullchain.pem` y `privkey.pem`, y `ls /home/azureuser/snippet-searcher-infra/nginx/templates/` muestra el template.
 
 ### Paso 3. Releases de los tres servicios (`dev` → `prod`)
-**Quién:** Trini.
+**Quién:** quien hace el release.
 - Abrir y mergear una PR `dev` → `prod` en snippet-service, permission-service y printscript-service. Hoy no hay ninguna abierta.
   - permission-service pide 1 aprobación y el check `check` en verde.
   - snippet-service pide PR y checks.
@@ -95,7 +95,7 @@ gh api "orgs/Ingsis-printscript-grupo3/packages/container/snippet-service/versio
 Tiene que mostrar la fecha de hoy y el sha del merge, no `2026-10-26`.
 
 ### Paso 4. Mergear infra #2
-**Quién:** Trini, con el OK de Feli (la PR es de Feli).
+**Quién:** quien hace el release, con el OK de quien abrió la PR.
 - Va **después** del paso 3. Si se mergea antes, el CD deploya las imágenes de octubre contra el stack nuevo. Ejemplo: el snippet-service viejo no valida tokens de Auth0 (le cree a cualquiera que mande `X-User-Id`) y no tiene los jobs por Redis. Prod quedaría "andando", pero con el código de octubre.
 - Mergear con merge commit, por lo mismo que en el paso 3.
 
@@ -157,6 +157,6 @@ Además:
 
 1. ⛔ La VM de prod no responde (ni SSH ni web). Hay que prenderla o abrir el NSG.
 2. En la VM, antes de mergear nada: Swarm, clon de infra en `dev` y certificado de Let's Encrypt. Revisar los volúmenes viejos.
-3. Trini, ya mismo y sin esperar a la VM: PRs `dev` → `prod` en los tres servicios, con merge commit. Verificar que el `:prod` de ghcr tenga la fecha de hoy.
+3. Ya mismo y sin esperar a la VM: PRs `dev` → `prod` en los tres servicios, con merge commit. Verificar que el `:prod` de ghcr tenga la fecha de hoy.
 4. Recién ahí mergear infra #2, que deploya sola. Verificar con `curl .../health`, `curl .../snippets` → 401, y `docker stack services` en 1/1.
 5. La UI va aparte: falta el servicio `ui` y `location /` en infra, la rama `prod` en printscript-ui y la URL de prod en la SPA de Auth0.
